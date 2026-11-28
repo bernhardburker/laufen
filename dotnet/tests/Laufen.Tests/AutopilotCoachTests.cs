@@ -332,19 +332,90 @@ public class AutopilotCoachTests
     [Test]
     public async Task GeminiApiClientParsesMockedHttpResponseCleanly()
     {
-        using var handler = new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        string? capturedBody = null;
+        string? capturedUrl = null;
+        using var handler = new StubHttpMessageHandler(req =>
         {
-            Content = new StringContent(
-                """{"candidates":[{"content":{"parts":[{"text":"{\"ok\":true}"}]}}]}""",
-                Encoding.UTF8,
-                "application/json")
+            capturedUrl = req.RequestUri?.ToString();
+            capturedBody = req.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    """{"candidates":[{"content":{"parts":[{"text":"{\"ok\":true}"}]}}]}""",
+                    Encoding.UTF8,
+                    "application/json")
+            };
         });
         using var httpClient = new HttpClient(handler);
-        var client = new GeminiApiLlmClient("fake-key", "gemini-2.5-flash", httpClient);
+        var client = new GeminiApiLlmClient("fake-key", "gemini-4-hydrogen", httpClient, fallbackToAgy: false);
 
-        var resp = await client.GenerateAsync(new LlmRequest("sys", "user"));
+        var resp = await client.GenerateAsync(new LlmRequest("sys-guardrail", "user-prompt"));
         Assert.That(resp.Success, Is.True);
         Assert.That(resp.Text, Is.EqualTo("{\"ok\":true}"));
+        Assert.That(resp.Model, Is.EqualTo("gemini-4-hydrogen"));
+        Assert.That(capturedUrl, Does.Contain("gemini-4-hydrogen:generateContent"));
+        Assert.That(capturedBody, Does.Contain("\"systemInstruction\""));
+        Assert.That(capturedBody, Does.Contain("sys-guardrail"));
+    }
+
+    [Test]
+    public async Task GeminiApiClientFallsBackFromHydrogenToSecondaryModelAndThenToAgy()
+    {
+        var requestedUrls = new List<string>();
+        using var secondaryOkHandler = new StubHttpMessageHandler(req =>
+        {
+            var uri = req.RequestUri?.ToString() ?? string.Empty;
+            requestedUrls.Add(uri);
+            if (uri.Contains("gemini-4-hydrogen", StringComparison.Ordinal))
+            {
+                return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+                {
+                    Content = new StringContent("{\"error\":\"overloaded\"}", Encoding.UTF8, "application/json")
+                };
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    """{"candidates":[{"content":{"parts":[{"text":"{\"fallback\":\"flash\"}"}]}}]}""",
+                    Encoding.UTF8,
+                    "application/json")
+            };
+        });
+
+        using var httpClient1 = new HttpClient(secondaryOkHandler);
+        var client1 = new GeminiApiLlmClient(
+            apiKey: "fake-key",
+            model: "gemini-4-hydrogen",
+            httpClient: httpClient1,
+            fallbackModels: ["gemini-3.8-flash"],
+            fallbackToAgy: false);
+
+        var resp1 = await client1.GenerateAsync(new LlmRequest("sys", "user"));
+        Assert.That(resp1.Success, Is.True);
+        Assert.That(resp1.Model, Is.EqualTo("gemini-3.8-flash"));
+        Assert.That(requestedUrls, Has.Count.EqualTo(2));
+
+        using var allApiFailHandler = new StubHttpMessageHandler(_ =>
+            new HttpResponseMessage(HttpStatusCode.TooManyRequests)
+            {
+                Content = new StringContent("{\"error\":\"RESOURCE_EXHAUSTED\"}", Encoding.UTF8, "application/json")
+            });
+        using var httpClient2 = new HttpClient(allApiFailHandler);
+        var stubAgy = new StubLlmClient(["{\"fallback\":\"agy-cli\"}"], model: "Gemini 4 Hydrogen (Medium)");
+        var client2 = new GeminiApiLlmClient(
+            apiKey: "fake-key",
+            model: "gemini-4-hydrogen",
+            httpClient: httpClient2,
+            fallbackModels: ["gemini-3.8-flash"],
+            fallbackToAgy: true,
+            agyFallbackClient: stubAgy);
+
+        var resp2 = await client2.GenerateAsync(new LlmRequest("sys", "user"));
+        Assert.That(resp2.Success, Is.True);
+        Assert.That(resp2.Text, Is.EqualTo("{\"fallback\":\"agy-cli\"}"));
+        Assert.That(resp2.Model, Is.EqualTo("Gemini 4 Hydrogen (Medium)"));
+        Assert.That(stubAgy.RecordedRequests, Has.Count.EqualTo(1));
     }
 
     [Test]
@@ -361,10 +432,92 @@ public class AutopilotCoachTests
         Assert.That(args, Does.Contain("test-model"));
     }
 
+    [Test]
+    public async Task GeminiApiClientFallsBackWhenCandidateHasNoContent()
+    {
+        var requestedUrls = new List<string>();
+        using var handler = new StubHttpMessageHandler(req =>
+        {
+            var uri = req.RequestUri?.ToString() ?? string.Empty;
+            requestedUrls.Add(uri);
+            if (uri.Contains("gemini-4-hydrogen", StringComparison.Ordinal))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        """{"candidates":[{"finishReason":"SAFETY"}]}""",
+                        Encoding.UTF8,
+                        "application/json")
+                };
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    """{"candidates":[{"content":{"parts":[{"text":"{\"fallback\":\"flash\"}"}]}}]}""",
+                    Encoding.UTF8,
+                    "application/json")
+            };
+        });
+
+        using var httpClient = new HttpClient(handler);
+        var client = new GeminiApiLlmClient(
+            apiKey: "fake-key",
+            model: "gemini-4-hydrogen",
+            httpClient: httpClient,
+            fallbackModels: ["gemini-3.8-flash"],
+            fallbackToAgy: false);
+
+        var resp = await client.GenerateAsync(new LlmRequest("sys", "user"));
+        Assert.That(resp.Success, Is.True);
+        Assert.That(resp.Model, Is.EqualTo("gemini-3.8-flash"));
+        Assert.That(requestedUrls, Has.Count.EqualTo(2));
+    }
+
+    [Test]
+    public void GeminiApiClientPropagatesCallerCancellationWithoutFallback()
+    {
+        using var cts = new CancellationTokenSource();
+        var requestCount = 0;
+        using var handler = new StubHttpMessageHandler(_ =>
+        {
+            requestCount++;
+            cts.Cancel();
+            throw new TaskCanceledException("Cancelled by caller", null, cts.Token);
+        });
+
+        using var httpClient = new HttpClient(handler);
+        var stubAgy = new StubLlmClient(["{\"fallback\":\"agy\"}"], model: "agy-model");
+        var client = new GeminiApiLlmClient(
+            apiKey: "fake-key",
+            model: "gemini-4-hydrogen",
+            httpClient: httpClient,
+            fallbackModels: ["gemini-3.8-flash"],
+            fallbackToAgy: true,
+            agyFallbackClient: stubAgy);
+
+        Assert.ThrowsAsync<TaskCanceledException>(async () =>
+            await client.GenerateAsync(new LlmRequest("sys", "user"), cts.Token));
+        Assert.That(requestCount, Is.EqualTo(1));
+        Assert.That(stubAgy.RecordedRequests, Is.Empty);
+    }
+
+    [Test]
+    public void GeminiApiClientNormalizesPlaceholderKeysToNull()
+    {
+        Assert.That(GeminiApiLlmClient.NormalizeApiKey("YOUR_GEMINI_API_KEY_HERE"), Is.Null);
+        Assert.That(GeminiApiLlmClient.NormalizeApiKey("  YOUR_GEMINI_API_KEY_HERE  "), Is.Null);
+        Assert.That(GeminiApiLlmClient.NormalizeApiKey("   "), Is.Null);
+        Assert.That(GeminiApiLlmClient.NormalizeApiKey(" real-key "), Is.EqualTo("real-key"));
+    }
+
     private sealed class StubHttpMessageHandler(Func<HttpRequestMessage, HttpResponseMessage> handler)
         : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(handler(request));
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(handler(request));
+        }
     }
 }

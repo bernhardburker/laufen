@@ -1,6 +1,12 @@
 # 🏃‍♂️ Laufen — Multi-Athlete Running Analytics, Adaptive Planner & AI Coach
 
-A zero-dependency (Python 3 standard library) endurance training platform connecting **Intervals.icu** (syncing Garmin Connect, Coros, Wahoo, Suunto, and Strava), **Antigravity CLI (`agy`) / LLM providers**, an interactive **Telegram Coach Bot**, and a self-contained **HTML5 Analytics Dashboard**.
+> [!IMPORTANT]
+> **Runtime Migration Notice (.NET replaces Python):**
+> The Python codebase is being superseded by the **.NET** implementation under [`dotnet/`](dotnet/Laufen.sln).
+> - **All new features, enhancements, and changes MUST be implemented exclusively in .NET.**
+> - **Python is frozen / legacy** and will be retired and extracted once the .NET implementation runs reliably.
+
+A multi-athlete endurance training platform connecting **Intervals.icu** (syncing Garmin Connect, Coros, Wahoo, Suunto, and Strava), **Antigravity CLI (`agy`) / LLM providers**, an interactive **Telegram Coach Bot**, and a self-contained **HTML5 Analytics Dashboard**.
 
 ---
 
@@ -38,8 +44,11 @@ INTERVALS_ATHLETE_ID=i697752
 TELEGRAM_BOT_TOKEN=123456:ABC-DEF...
 TELEGRAM_ALLOWED_USER_IDS=157754568
 
-# Optional: LLM Provider ("agy", "gemini", "openai", "mock")
+# Optional: LLM Provider ("agy" default, "gemini" with Hydrogen -> 1 API fallback -> agy CLI fallback, or "mock")
 LLM_PROVIDER=agy
+GEMINI_API_KEY=your_gemini_api_key_here
+GEMINI_MODEL=gemini-4-hydrogen
+GEMINI_FALLBACK_MODELS=gemini-3.8-flash
 ```
 
 ---

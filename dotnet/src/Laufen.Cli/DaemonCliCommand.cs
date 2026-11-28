@@ -31,7 +31,9 @@ public static partial class LaufenCliRunner
             }
         }
 
-        var effectiveProvider = string.IsNullOrWhiteSpace(parsed.Provider) ? "agy" : parsed.Provider;
+        var effectiveProvider = !string.IsNullOrWhiteSpace(parsed.Provider)
+            ? parsed.Provider
+            : (DotEnvLoader.ResolveSecret(layout, "LLM_PROVIDER") ?? "agy");
         string? stubJson = null;
         if (!string.IsNullOrWhiteSpace(parsed.StubResponsePath))
         {
@@ -45,10 +47,10 @@ public static partial class LaufenCliRunner
             var isDefaultStub = effectiveProvider.Trim().ToLowerInvariant() is "stub" or "mock" or "test" && stubJson is null;
             plannerLlm = isDefaultStub
                 ? new SimulationStubLlmClient()
-                : LlmClientFactory.Create(effectiveProvider, parsed.Model, stubJson);
+                : LlmClientFactory.Create(effectiveProvider, parsed.Model, stubJson, layout);
             narratorLlm = isDefaultStub
                 ? new NarrativeStubLlmClient()
-                : LlmClientFactory.Create(effectiveProvider, parsed.Model, stubJson);
+                : LlmClientFactory.Create(effectiveProvider, parsed.Model, stubJson, layout);
         }
         catch (ArgumentException ex)
         {
