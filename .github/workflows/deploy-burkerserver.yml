@@ -3,16 +3,32 @@ name: CI, Staging & CD Deployment to Burkerserver
 on:
   push:
     branches: [main]
-    paths-ignore:
-      - '**.md'
-      - 'dotnet/**'
-      - '.github/workflows/dotnet-ci-cd.yml'
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - 'deploy/**'
+      - 'config/**'
+      - 'templates/**'
+      - 'workouts/**'
+      - 'run'
+      - 'init.sh'
+      - 'requirements.txt'
+      - 'pytest.ini'
+      - '.github/workflows/deploy-burkerserver.yml'
   pull_request:
     branches: [main]
-    paths-ignore:
-      - '**.md'
-      - 'dotnet/**'
-      - '.github/workflows/dotnet-ci-cd.yml'
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - 'deploy/**'
+      - 'config/**'
+      - 'templates/**'
+      - 'workouts/**'
+      - 'run'
+      - 'init.sh'
+      - 'requirements.txt'
+      - 'pytest.ini'
+      - '.github/workflows/deploy-burkerserver.yml'
   workflow_dispatch:
     inputs:
       skip_e2e:

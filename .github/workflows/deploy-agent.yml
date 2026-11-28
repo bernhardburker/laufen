@@ -2,10 +2,16 @@ name: Deploy Agent Bundle to Burkerserver
 on:
   push:
     branches: [main]
-    paths-ignore:
-      - '**.md'
-      - 'dotnet/**'
-      - '.github/workflows/dotnet-ci-cd.yml'
+    paths:
+      - 'agent/**'
+      - 'src/**'
+      - 'config/**'
+      - 'templates/**'
+      - 'workouts/**'
+      - 'run'
+      - 'init.sh'
+      - 'requirements.txt'
+      - '.github/workflows/deploy-agent.yml'
   workflow_dispatch:
 
 concurrency:
