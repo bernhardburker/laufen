@@ -349,4 +349,67 @@ public class CoachIntelligenceDossierTests
         Assert.That(withoutExt.Goals, Is.Null);
         Assert.That(withoutExt.TimeBudgets, Is.Null);
     }
+
+    [Test]
+    public void AthleteProfileDeserializesStructuredThreeHorizonGoals()
+    {
+        const string jsonStructured = """
+            {
+              "athlete": {
+                "id": "i1",
+                "name": "Berni",
+                "heart_rate": {
+                  "resting_hr": 48,
+                  "max_hr": 192,
+                  "lthr": 178,
+                  "zones": {
+                    "z2": { "zone": 2, "name": "Zone 2", "min": 151, "max": 159 }
+                  }
+                },
+                "goals": {
+                  "strategy": "5k_10k_speed_and_aerobic_efficiency",
+                  "primary_distances_km": [5.0, 10.0],
+                  "excluded_distances_km": [21.1, 42.2],
+                  "long_term": {
+                    "summary": "10 km in 60 Min in Z2",
+                    "target_z2_duration_min": 60,
+                    "target_z2_efficiency_pace": "06:00",
+                    "measurement": "passive_trends_and_optional_benchmarks"
+                  },
+                  "mesocycle": {
+                    "focus": "stabilize_60m_z2_and_varied_quality",
+                    "summary": "60 Min Z2 stabilisieren",
+                    "target_long_run_min": 60,
+                    "preferred_quality_variety": ["intervals", "fartlek", "micro_threshold"]
+                  },
+                  "process": {
+                    "target_runs_per_week": 3,
+                    "consistency_mode": "rolling_4w_flexible",
+                    "time_budget_minutes": {
+                      "weekday": [35, 55],
+                      "weekend": [50, 90]
+                    },
+                    "constraints": ["no_hills"],
+                    "load_tolerance": "normal"
+                  }
+                }
+              }
+            }
+            """;
+
+        var athlete = StrictJsonLoader.Deserialize<AthleteProfileDocument>(jsonStructured).Athlete;
+        Assert.That(athlete.Goals, Is.Not.Null);
+        Assert.That(athlete.Goals!.Strategy, Is.EqualTo("5k_10k_speed_and_aerobic_efficiency"));
+        Assert.That(athlete.Goals.PrimaryDistancesKm, Has.Count.EqualTo(2));
+        Assert.That(athlete.Goals.PrimaryDistancesKm![0], Is.EqualTo(5.0));
+        Assert.That(athlete.Goals.PrimaryDistancesKm[1], Is.EqualTo(10.0));
+        Assert.That(athlete.Goals.ExcludedDistancesKm, Has.Count.EqualTo(2));
+        Assert.That(athlete.Goals.LongTerm?.TargetZ2DurationMin, Is.EqualTo(60));
+        Assert.That(athlete.Goals.Mesocycle?.PreferredQualityVariety, Has.Count.EqualTo(3));
+        Assert.That(athlete.Goals.Process?.TimeBudgetMinutes?.Weekday![0], Is.EqualTo(35));
+        Assert.That(athlete.Goals.Process?.TimeBudgetMinutes?.Weekday![1], Is.EqualTo(55));
+        Assert.That(athlete.Goals.Process?.TimeBudgetMinutes?.Weekend![0], Is.EqualTo(50));
+        Assert.That(athlete.Goals.Process?.TimeBudgetMinutes?.Weekend![1], Is.EqualTo(90));
+        Assert.That(athlete.Goals.Process?.Constraints, Does.Contain("no_hills"));
+    }
 }
