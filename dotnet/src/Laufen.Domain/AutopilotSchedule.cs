@@ -554,19 +554,27 @@ public static class AutopilotScheduleGatekeeper
         List<WorkoutValidationError> errors)
     {
         var breakCtx = dossier.StimulusProgression.BreakReentry;
-        var breakRequiresRampUp = breakCtx.HasRecentExtendedBreak && breakCtx.CleanBaseRunsSinceRecentBreak < 2;
+        var hasIllnessClue = breakCtx.RecentContextClues.Any(c => c.ContainsIllness);
+        var requiredBreakRuns = CoachIntelligenceDossierBuilder.GetRequiredCleanBaseRunsForBreak(breakCtx);
+        var breakRequiresRampUp = breakCtx.HasRecentExtendedBreak && breakCtx.CleanBaseRunsSinceRecentBreak < requiredBreakRuns;
         var cleanRunsSinceCompass = dossier.CurrentCompass is not null
             ? CountCleanBaseRunsSince(dossier, dossier.CurrentCompass.UpdatedAt)
             : 0;
+        var requiredCompassRuns = breakCtx.HasRecentExtendedBreak && !hasIllnessClue && dossier.CurrentCompass?.HealthState is "ReEntry"
+            ? requiredBreakRuns
+            : 2;
         var compassReentryRequiresRampUp = string.Equals(decision.HealthState, "ReEntry", StringComparison.Ordinal)
             && dossier.CurrentCompass?.HealthState is "SickHold" or "ReEntry"
-            && cleanRunsSinceCompass < 2;
+            && cleanRunsSinceCompass < requiredCompassRuns;
 
         if (!breakRequiresRampUp && !compassReentryRequiresRampUp)
         {
             return;
         }
 
+        var requiredRuns = compassReentryRequiresRampUp
+            ? Math.Max(requiredBreakRuns, requiredCompassRuns)
+            : requiredBreakRuns;
         var cleanBaseCount = breakCtx.HasRecentExtendedBreak
             ? breakCtx.CleanBaseRunsSinceRecentBreak
             : cleanRunsSinceCompass;
@@ -584,12 +592,12 @@ public static class AutopilotScheduleGatekeeper
 
             if (isQuality)
             {
-                if (!isFrozenOrImmutable && cleanBaseCount < 2)
+                if (!isFrozenOrImmutable && cleanBaseCount < requiredRuns)
                 {
                     errors.Add(new WorkoutValidationError(
                         "reentry_requires_base_before_quality",
                         string.Create(CultureInfo.InvariantCulture, $"schedule[{item.Date:yyyy-MM-dd}]"),
-                        $"Quality workout '{item.Title}' on {item.Date:yyyy-MM-dd} requires at least 2 clean post-break aerobic sessions first (currently {cleanBaseCount})."));
+                        $"Quality workout '{item.Title}' on {item.Date:yyyy-MM-dd} requires at least {requiredRuns} clean post-break aerobic session(s) first (currently {cleanBaseCount})."));
                 }
             }
             else if (!string.Equals(item.Ownership, "completed", StringComparison.Ordinal)

@@ -209,6 +209,7 @@ public static class CoachIntelligenceDossierBuilder
     private const double CtlTimeConstantDays = 42.0;
     private const double AtlTimeConstantDays = 7.0;
     private const int ExtendedBreakMinDays = 7;
+    private const int LongBreakMinDays = 14;
 
     private static readonly string[] QualityTitleKeywords =
         ["interval", "tempo", "schwelle", "threshold", "speed", "race", "wettkampf", "fartlek", "fahrtspiel"];
@@ -751,6 +752,17 @@ public static class CoachIntelligenceDossierBuilder
             CleanBaseRunsSinceRecentBreak = cleanBaseSinceBreak,
             RecentContextClues = contextClues
         };
+    }
+
+    public static int GetRequiredCleanBaseRunsForBreak(BreakReentryContext breakCtx)
+    {
+        ArgumentNullException.ThrowIfNull(breakCtx);
+        if (!breakCtx.HasRecentExtendedBreak)
+        {
+            return 0;
+        }
+
+        return breakCtx.RecentBreakDurationDays is >= LongBreakMinDays ? 2 : 1;
     }
 
     private static List<BaseSessionSummary> BuildBaseChain(List<ProjectedRun> runsDesc, DateOnly refDate)

@@ -509,13 +509,12 @@ public class CliRunnerTests
             const string invalidJson = """
                 {
                   "trigger": "morning_sync",
-                  "reference_date": "2026-11-25",
+                  "reference_date": "2026-11-21",
                   "horizon_days": 14,
                   "health_state": "ReEntry",
                   "operations": [
-                    { "date": "2026-11-25", "operation": "delete", "event_id": 160252764 },
                     {
-                      "date": "2026-11-25",
+                      "date": "2026-11-21",
                       "operation": "upsert",
                       "workout": {
                         "title": "Premature Threshold 4x5m Z4",
@@ -534,13 +533,13 @@ public class CliRunnerTests
                     }
                   ],
                   "rationale": {
-                    "observations": ["1 clean comeback run completed"],
+                    "observations": ["9-day ongoing break with 0 comeback runs"],
                     "tradeoff_weighed": "Immediate threshold",
                     "progression_intent": "Force threshold on day 0",
                     "rejected_alternative": "Base run"
                   },
                   "updated_compass": {
-                    "updated_at": "2026-11-25",
+                    "updated_at": "2026-11-21",
                     "current_block_focus": "Test",
                     "base_milestone": "Test",
                     "quality_milestone": "Test",
@@ -554,7 +553,7 @@ public class CliRunnerTests
             using var errOut = new StringWriter();
             using var errStderr = new StringWriter();
             var invalidExit = LaufenCliRunner.Run(
-                ["project-plan", "--input", tempInvalid, "--athlete", "berni", "--ref-date", "2026-11-25", "--auto-event-ids", "160591207,160252764"],
+                ["project-plan", "--input", tempInvalid, "--athlete", "berni", "--ref-date", "2026-11-21"],
                 errOut,
                 errStderr,
                 AppContext.BaseDirectory);

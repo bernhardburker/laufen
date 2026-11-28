@@ -66,6 +66,7 @@ public sealed class SimulationStubLlmClient : ILlmClient
 
         var breakEl = GetObj(stimEl, "BreakReentry");
         var hasExtendedBreak = GetBool(breakEl, "HasRecentExtendedBreak") ?? false;
+        var breakDurationDays = GetInt(breakEl, "RecentBreakDurationDays") ?? 0;
         var cleanBaseSinceBreak = GetInt(breakEl, "CleanBaseRunsSinceRecentBreak") ?? 0;
 
         var baseChain = ParseBaseChain(stimEl);
@@ -78,6 +79,12 @@ public sealed class SimulationStubLlmClient : ILlmClient
         var compassEl = GetObj(root, "current_compass");
         var prevHealthState = compassEl.HasValue ? GetString(compassEl.Value, "health_state") : null;
         var compassUpdatedAt = compassEl.HasValue ? TryGetDate(compassEl.Value, "updated_at") : null;
+
+        var hasIllnessClue = HasIllnessClue(breakEl)
+            || (compassEl.HasValue && (GetString(compassEl.Value, "current_block_focus")?.Contains("post-illness", StringComparison.OrdinalIgnoreCase) ?? false));
+        var isPostSickHoldReentry = string.Equals(prevHealthState, "SickHold", StringComparison.Ordinal) || hasIllnessClue;
+        var requiredBreakRuns = hasExtendedBreak ? (breakDurationDays >= 14 ? 2 : 1) : 0;
+        var requiredCompassRuns = hasExtendedBreak && !isPostSickHoldReentry ? requiredBreakRuns : 2;
 
         var cleanRunsSinceCompass = compassUpdatedAt.HasValue
             ? baseChain.Count(b => b.Date >= compassUpdatedAt.Value && !b.IsCompromised && (b.Z1Z2Pct is null or >= 80.0))
@@ -94,11 +101,12 @@ public sealed class SimulationStubLlmClient : ILlmClient
         {
             healthState = "ReEntry";
         }
-        else if (hasExtendedBreak && cleanBaseSinceBreak < 2)
+        else if (hasExtendedBreak && cleanBaseSinceBreak < requiredBreakRuns)
         {
             healthState = "ReEntry";
         }
-        else if (string.Equals(prevHealthState, "ReEntry", StringComparison.Ordinal) && cleanRunsSinceCompass < 2)
+        else if (string.Equals(prevHealthState, "ReEntry", StringComparison.Ordinal)
+            && cleanRunsSinceCompass < requiredCompassRuns)
         {
             healthState = "ReEntry";
         }
@@ -373,7 +381,8 @@ public sealed class SimulationStubLlmClient : ILlmClient
                 workout = BuildRecovery30();
                 cleanCount++;
             }
-            else if (string.Equals(healthState, "ReEntry", StringComparison.Ordinal) && cleanCount < 2)
+            else if (string.Equals(healthState, "ReEntry", StringComparison.Ordinal)
+                && cleanCount < (hasExtendedBreak && !isPostSickHoldReentry ? requiredBreakRuns : 2))
             {
                 workout = BuildEasyBase45(cleanCount == 0 ? "Re-Entry Lockerer Einstieg (40m Z2)" : "Re-Entry Basis-Lauf (45m Z2)", cleanCount == 0 ? 1500 : 1800);
                 cleanCount++;
@@ -464,7 +473,7 @@ public sealed class SimulationStubLlmClient : ILlmClient
             {
                 UpdatedAt = refDate,
                 CurrentBlockFocus = string.Equals(healthState, "ReEntry", StringComparison.Ordinal)
-                    ? "ReEntry aerobic consolidation"
+                    ? (isPostSickHoldReentry ? "ReEntry post-illness consolidation" : "ReEntry aerobic consolidation")
                     : "14-day balanced base and threshold autopilot",
                 BaseMilestone = "60-65m Z2 Long Run durability",
                 QualityMilestone = "4x 5m Z4 Threshold",
@@ -753,6 +762,24 @@ public sealed class SimulationStubLlmClient : ILlmClient
         return text is not null && DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d)
             ? d
             : null;
+    }
+
+    private static bool HasIllnessClue(JsonElement? breakEl)
+    {
+        if (!breakEl.HasValue || !TryGetProp(breakEl.Value, "RecentContextClues", out var cluesEl) || cluesEl.ValueKind != JsonValueKind.Array)
+        {
+            return false;
+        }
+
+        foreach (var clue in cluesEl.EnumerateArray())
+        {
+            if (GetBool(clue, "ContainsIllness") == true)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static int GetArrayLength(JsonElement? parent, string name) =>

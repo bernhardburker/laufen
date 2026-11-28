@@ -130,7 +130,7 @@ public class AutopilotCoachTests
         }
         """;
 
-    private static CoachIntelligenceDossier BuildRealBerniDossier()
+    private static CoachIntelligenceDossier BuildRealBerniDossier(BlockCompassSnapshot? currentCompass = null)
     {
         var layout = ResolveRepositoryLayout();
         var registry = AthleteDataRepository.LoadRegistry(layout);
@@ -145,7 +145,8 @@ public class AutopilotCoachTests
             berni.CalendarEvents,
             refDate,
             refDate,
-            autoEventIds: new HashSet<long> { 160591207, 160252764 });
+            autoEventIds: new HashSet<long> { 160591207, 160252764 },
+            currentCompass: currentCompass);
     }
 
     [Test]
@@ -175,10 +176,22 @@ public class AutopilotCoachTests
         Assert.That(userPrompt, Does.Contain("Wellness data is stale"));
     }
 
+    private static BlockCompassSnapshot SickHoldCompass() => new()
+    {
+        UpdatedAt = new DateOnly(2026, 11, 24),
+        CurrentBlockFocus = "Recovery from illness",
+        BaseMilestone = "2 clean Z2 runs",
+        QualityMilestone = "Paused during SickHold",
+        ObservedAthletePatterns = [],
+        LastDecisionSummary = "Hold all runs",
+        HealthState = "SickHold",
+        AutoEventIds = [160591207, 160252764]
+    };
+
     [Test]
     public async Task RollingAutopilotStrategySelfCorrectsAfterGatekeeperRejection()
     {
-        var dossier = BuildRealBerniDossier();
+        var dossier = BuildRealBerniDossier(SickHoldCompass());
         var stub = new StubLlmClient([PrematureThresholdJson, ValidBerniReentryPlanJson]);
         var strategy = new RollingAutopilotStrategy(stub);
 
@@ -200,7 +213,7 @@ public class AutopilotCoachTests
     [Test]
     public async Task RollingAutopilotStrategyFailsSafelyWhenRetriesExhaustedOrLlmErrors()
     {
-        var dossier = BuildRealBerniDossier();
+        var dossier = BuildRealBerniDossier(SickHoldCompass());
 
         var failingValidationStub = new StubLlmClient([PrematureThresholdJson, PrematureThresholdJson]);
         var failedOutcome = await new RollingAutopilotStrategy(failingValidationStub).PlanAsync(new CoachPlanningContext

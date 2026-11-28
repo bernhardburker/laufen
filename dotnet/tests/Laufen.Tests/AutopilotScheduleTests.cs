@@ -152,23 +152,49 @@ public class AutopilotScheduleTests
         Assert.That(dossier.Calendar.UpcomingEventsNext14Days, Has.Count.EqualTo(2));
         Assert.That(dossier.Calendar.UpcomingEventsNext14Days.All(e => e.Ownership == "auto"), Is.True);
 
-        // Plan A: Immediate threshold on 2026-11-25 fails re-entry ramp-up (CleanBaseRunsSinceRecentBreak == 1)
-        var prematureThreshold = new AutopilotPlanDecision
+        // Plan A: On 2026-11-25 (10-day break 2026-11-12..2026-11-22 with 1 clean base run on 2026-11-22),
+        // quality is unlocked because 7-13 day non-illness breaks only require 1 clean base run.
+        var unlockedThreshold = new AutopilotPlanDecision
         {
             Trigger = "morning_sync",
             ReferenceDate = refDate,
             HorizonDays = 14,
-            HealthState = "ReEntry",
+            HealthState = "Normal",
             Operations =
             [
                 new() { Date = refDate, Operation = "delete", EventId = 160252764 },
                 new() { Date = refDate, Operation = "upsert", Workout = Threshold4x5() }
             ],
             Rationale = DefaultRationale(),
-            UpdatedCompass = DefaultCompass(refDate)
+            UpdatedCompass = DefaultCompass(refDate, "Normal")
         };
 
-        var invalidResult = AutopilotScheduleGatekeeper.Validate(prematureThreshold, dossier);
+        var unlockedResult = AutopilotScheduleGatekeeper.Validate(unlockedThreshold, dossier);
+        Assert.That(unlockedResult.IsValid, Is.True, string.Join("; ", unlockedResult.Errors.Select(e => e.Message)));
+
+        // Plan A2: Before the comeback base run (2026-11-21, 9-day ongoing break, CleanBaseRunsSinceRecentBreak == 0),
+        // immediate threshold fails re-entry ramp-up.
+        var preComebackRefDate = new DateOnly(2026, 11, 21);
+        var preComebackDossier = CoachIntelligenceDossierBuilder.Build(
+            berni.Profile,
+            berni.Activities,
+            berni.WellnessRecords,
+            berni.RunReviews,
+            [],
+            preComebackRefDate,
+            preComebackRefDate);
+        var prematureThreshold = new AutopilotPlanDecision
+        {
+            Trigger = "morning_sync",
+            ReferenceDate = preComebackRefDate,
+            HorizonDays = 14,
+            HealthState = "ReEntry",
+            Operations = [new() { Date = preComebackRefDate, Operation = "upsert", Workout = Threshold4x5() }],
+            Rationale = DefaultRationale(),
+            UpdatedCompass = DefaultCompass(preComebackRefDate)
+        };
+
+        var invalidResult = AutopilotScheduleGatekeeper.Validate(prematureThreshold, preComebackDossier);
         Assert.That(invalidResult.IsValid, Is.False);
         Assert.That(invalidResult.Errors.Select(e => e.Code), Does.Contain("reentry_requires_base_before_quality"));
 

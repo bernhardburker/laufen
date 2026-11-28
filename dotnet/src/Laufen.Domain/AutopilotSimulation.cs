@@ -1460,8 +1460,12 @@ public static class AutopilotSimulationAuditor
 
         if (string.Equals(decision.HealthState, "ReEntry", StringComparison.Ordinal))
         {
-            var count = dossier.StimulusProgression.BreakReentry.HasRecentExtendedBreak
-                ? dossier.StimulusProgression.BreakReentry.CleanBaseRunsSinceRecentBreak
+            var breakCtx = dossier.StimulusProgression.BreakReentry;
+            var requiredRuns = breakCtx.HasRecentExtendedBreak && !string.Equals(healthStateBefore, "SickHold", StringComparison.Ordinal)
+                ? CoachIntelligenceDossierBuilder.GetRequiredCleanBaseRunsForBreak(breakCtx)
+                : 2;
+            var count = breakCtx.HasRecentExtendedBreak
+                ? breakCtx.CleanBaseRunsSinceRecentBreak
                 : cleanRunsSinceCompass;
 
             foreach (var item in schedule.WatchCommitWindow.Concat(schedule.PreviewWindow))
@@ -1473,7 +1477,7 @@ public static class AutopilotSimulationAuditor
                         || item.Title.Contains("threshold", StringComparison.OrdinalIgnoreCase)
                         || item.Title.Contains("tempo", StringComparison.OrdinalIgnoreCase);
 
-                if (isQuality && !string.Equals(item.Ownership, "completed", StringComparison.Ordinal) && count < 2)
+                if (isQuality && !string.Equals(item.Ownership, "completed", StringComparison.Ordinal) && count < requiredRuns)
                 {
                     findings.Add(new SimulationAuditFinding(
                         "AUDIT-06",
@@ -1481,7 +1485,7 @@ public static class AutopilotSimulationAuditor
                         dayOffset,
                         refDate,
                         trigger,
-                        $"Premature quality workout '{item.Title}' on {item.Date:yyyy-MM-dd} with only {count} clean base run(s)."));
+                        $"Premature quality workout '{item.Title}' on {item.Date:yyyy-MM-dd} with only {count} clean base run(s) (required {requiredRuns})."));
                 }
                 else if (!isQuality && !string.Equals(item.Ownership, "completed", StringComparison.Ordinal))
                 {
