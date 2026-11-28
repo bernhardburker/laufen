@@ -487,7 +487,7 @@ public sealed class GeminiApiLlmClient : ILlmClient
         }
     }
 
-    internal static string? NormalizeApiKey(string? value)
+    public static string? NormalizeApiKey(string? value)
     {
         if (string.IsNullOrWhiteSpace(value))
         {
