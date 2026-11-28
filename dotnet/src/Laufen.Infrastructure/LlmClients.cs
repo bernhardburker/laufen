@@ -288,14 +288,10 @@ public sealed class GeminiApiLlmClient : ILlmClient
         bool? fallbackToAgy = null,
         ILlmClient? agyFallbackClient = null)
     {
-        var resolvedKey = !string.IsNullOrWhiteSpace(apiKey)
-            ? apiKey.Trim()
-            : (Environment.GetEnvironmentVariable("GEMINI_API_KEY")
-               ?? Environment.GetEnvironmentVariable("ASSISTANT_API_KEY")
-               ?? string.Empty).Trim();
-        _apiKey = string.Equals(resolvedKey, "YOUR_GEMINI_API_KEY_HERE", StringComparison.Ordinal)
-            ? string.Empty
-            : resolvedKey;
+        _apiKey = NormalizeApiKey(apiKey)
+            ?? NormalizeApiKey(Environment.GetEnvironmentVariable("GEMINI_API_KEY"))
+            ?? NormalizeApiKey(Environment.GetEnvironmentVariable("ASSISTANT_API_KEY"))
+            ?? string.Empty;
 
         var envModel = Environment.GetEnvironmentVariable("GEMINI_MODEL");
         _model = !string.IsNullOrWhiteSpace(model)
@@ -358,6 +354,7 @@ public sealed class GeminiApiLlmClient : ILlmClient
 
             foreach (var modelName in candidateModels)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 var (response, abortRemainingApiModels) = await InvokeSingleModelAsync(modelName, payloadJson, cancellationToken).ConfigureAwait(false);
                 if (response.Success)
                 {
@@ -379,6 +376,7 @@ public sealed class GeminiApiLlmClient : ILlmClient
 
         if (_fallbackToAgy)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var agyClient = _agyFallbackClient ?? new AgyLlmClient();
             var agyResp = await agyClient.GenerateAsync(request, cancellationToken).ConfigureAwait(false);
             sw.Stop();
@@ -455,8 +453,14 @@ public sealed class GeminiApiLlmClient : ILlmClient
                 return (new LlmResponse(false, string.Empty, $"No candidates returned from Gemini API ({modelName}).", modelName), false);
             }
 
+            if (!candidates[0].TryGetProperty("content", out var candidateContent) ||
+                !candidateContent.TryGetProperty("parts", out var parts) ||
+                parts.ValueKind != JsonValueKind.Array)
+            {
+                return (new LlmResponse(false, string.Empty, $"No content parts returned from Gemini API ({modelName}).", modelName), false);
+            }
+
             var sb = new StringBuilder();
-            var parts = candidates[0].GetProperty("content").GetProperty("parts");
             foreach (var part in parts.EnumerateArray())
             {
                 if (part.TryGetProperty("text", out var textProp))
@@ -473,10 +477,27 @@ public sealed class GeminiApiLlmClient : ILlmClient
 
             return (new LlmResponse(true, text, null, modelName), false);
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
         {
             return (new LlmResponse(false, string.Empty, $"Gemini API request failed ({modelName}): {ex.Message}", modelName), false);
         }
+    }
+
+    internal static string? NormalizeApiKey(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        var trimmed = value.Trim();
+        return string.Equals(trimmed, "YOUR_GEMINI_API_KEY_HERE", StringComparison.Ordinal)
+            ? null
+            : trimmed;
     }
 }
 
@@ -507,8 +528,8 @@ public static class LlmClientFactory
     private static GeminiApiLlmClient CreateGeminiClient(string? explicitModel, WorkspaceLayout? layout)
     {
         var apiKey = layout is not null
-            ? (DotEnvLoader.ResolveSecret(layout, "GEMINI_API_KEY")
-               ?? DotEnvLoader.ResolveSecret(layout, "ASSISTANT_API_KEY"))
+            ? (GeminiApiLlmClient.NormalizeApiKey(DotEnvLoader.ResolveSecret(layout, "GEMINI_API_KEY"))
+               ?? GeminiApiLlmClient.NormalizeApiKey(DotEnvLoader.ResolveSecret(layout, "ASSISTANT_API_KEY")))
             : null;
         var resolvedModel = !string.IsNullOrWhiteSpace(explicitModel)
             ? explicitModel

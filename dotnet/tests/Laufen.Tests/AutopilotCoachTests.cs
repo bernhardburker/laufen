@@ -334,7 +334,7 @@ public class AutopilotCoachTests
             };
         });
         using var httpClient = new HttpClient(handler);
-        var client = new GeminiApiLlmClient("fake-key", null, httpClient, fallbackToAgy: false);
+        var client = new GeminiApiLlmClient("fake-key", "gemini-4-hydrogen", httpClient, fallbackToAgy: false);
 
         var resp = await client.GenerateAsync(new LlmRequest("sys-guardrail", "user-prompt"));
         Assert.That(resp.Success, Is.True);
@@ -419,10 +419,92 @@ public class AutopilotCoachTests
         Assert.That(args, Does.Contain("test-model"));
     }
 
+    [Test]
+    public async Task GeminiApiClientFallsBackWhenCandidateHasNoContent()
+    {
+        var requestedUrls = new List<string>();
+        using var handler = new StubHttpMessageHandler(req =>
+        {
+            var uri = req.RequestUri?.ToString() ?? string.Empty;
+            requestedUrls.Add(uri);
+            if (uri.Contains("gemini-4-hydrogen", StringComparison.Ordinal))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        """{"candidates":[{"finishReason":"SAFETY"}]}""",
+                        Encoding.UTF8,
+                        "application/json")
+                };
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    """{"candidates":[{"content":{"parts":[{"text":"{\"fallback\":\"flash\"}"}]}}]}""",
+                    Encoding.UTF8,
+                    "application/json")
+            };
+        });
+
+        using var httpClient = new HttpClient(handler);
+        var client = new GeminiApiLlmClient(
+            apiKey: "fake-key",
+            model: "gemini-4-hydrogen",
+            httpClient: httpClient,
+            fallbackModels: ["gemini-3.8-flash"],
+            fallbackToAgy: false);
+
+        var resp = await client.GenerateAsync(new LlmRequest("sys", "user"));
+        Assert.That(resp.Success, Is.True);
+        Assert.That(resp.Model, Is.EqualTo("gemini-3.8-flash"));
+        Assert.That(requestedUrls, Has.Count.EqualTo(2));
+    }
+
+    [Test]
+    public void GeminiApiClientPropagatesCallerCancellationWithoutFallback()
+    {
+        using var cts = new CancellationTokenSource();
+        var requestCount = 0;
+        using var handler = new StubHttpMessageHandler(_ =>
+        {
+            requestCount++;
+            cts.Cancel();
+            throw new TaskCanceledException("Cancelled by caller", null, cts.Token);
+        });
+
+        using var httpClient = new HttpClient(handler);
+        var stubAgy = new StubLlmClient(["{\"fallback\":\"agy\"}"], model: "agy-model");
+        var client = new GeminiApiLlmClient(
+            apiKey: "fake-key",
+            model: "gemini-4-hydrogen",
+            httpClient: httpClient,
+            fallbackModels: ["gemini-3.8-flash"],
+            fallbackToAgy: true,
+            agyFallbackClient: stubAgy);
+
+        Assert.ThrowsAsync<TaskCanceledException>(async () =>
+            await client.GenerateAsync(new LlmRequest("sys", "user"), cts.Token));
+        Assert.That(requestCount, Is.EqualTo(1));
+        Assert.That(stubAgy.RecordedRequests, Is.Empty);
+    }
+
+    [Test]
+    public void GeminiApiClientNormalizesPlaceholderKeysToNull()
+    {
+        Assert.That(GeminiApiLlmClient.NormalizeApiKey("YOUR_GEMINI_API_KEY_HERE"), Is.Null);
+        Assert.That(GeminiApiLlmClient.NormalizeApiKey("  YOUR_GEMINI_API_KEY_HERE  "), Is.Null);
+        Assert.That(GeminiApiLlmClient.NormalizeApiKey("   "), Is.Null);
+        Assert.That(GeminiApiLlmClient.NormalizeApiKey(" real-key "), Is.EqualTo("real-key"));
+    }
+
     private sealed class StubHttpMessageHandler(Func<HttpRequestMessage, HttpResponseMessage> handler)
         : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(handler(request));
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(handler(request));
+        }
     }
 }
