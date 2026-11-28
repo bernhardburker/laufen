@@ -1,0 +1,260 @@
+[
+  {
+    "id": 160591207,
+    "start_date_local": "2026-11-25T07:00:00",
+    "icu_training_load": 48,
+    "icu_atl": 19.408804,
+    "icu_ctl": 14.620014,
+    "type": "Run",
+    "carbs_used": null,
+    "ss_p_max": null,
+    "ss_w_prime": null,
+    "ss_cp": null,
+    "calendar_id": 1,
+    "uid": "a9735139-c0af-44c7-bfe8-aece07de5a0a",
+    "athlete_id": "i697752",
+    "category": "WORKOUT",
+    "end_date_local": "2026-11-25T08:00:00",
+    "name": "Slot 2A: Kontrollierter Schwellenlauf (4x 5m Z4)",
+    "description": "Warmup\n- 10m Z1-Z2 HR\n\n4x\n- 5m Z4 HR\n- 2m Recovery Z1 HR\n\nCooldown\n- 10m Z1 HR\n",
+    "indoor": null,
+    "color": null,
+    "moving_time": 2880,
+    "icu_ftp": null,
+    "w_prime": null,
+    "p_max": null,
+    "atl_days": null,
+    "ctl_days": null,
+    "updated": "2026-11-25T16:52:21.921+00:00",
+    "not_on_fitness_chart": false,
+    "show_as_note": false,
+    "show_on_ctl_line": false,
+    "for_week": false,
+    "target": null,
+    "joules": null,
+    "joules_above_ftp": null,
+    "workout_doc": {
+      "steps": [
+        {
+          "hr": {
+            "end": 2,
+            "start": 1,
+            "units": "hr_zone"
+          },
+          "warmup": true,
+          "duration": 600
+        },
+        {
+          "reps": 4,
+          "text": "4x",
+          "steps": [
+            {
+              "hr": {
+                "units": "hr_zone",
+                "value": 4
+              },
+              "duration": 300
+            },
+            {
+              "hr": {
+                "units": "hr_zone",
+                "value": 1
+              },
+              "duration": 120
+            }
+          ],
+          "distance": 0,
+          "duration": 1680
+        },
+        {
+          "hr": {
+            "units": "hr_zone",
+            "value": 1
+          },
+          "cooldown": true,
+          "duration": 600
+        }
+      ],
+      "locales": [],
+      "options": {},
+      "distance": 0,
+      "duration": 2880,
+      "zoneTimes": [
+        {
+          "id": "Z1",
+          "secs": 1680
+        },
+        {
+          "id": "Z2",
+          "secs": 0
+        },
+        {
+          "id": "Z3",
+          "secs": 0
+        },
+        {
+          "id": "Z4",
+          "secs": 1200
+        },
+        {
+          "id": "Z5",
+          "secs": 0
+        }
+      ],
+      "strain_score": null,
+      "average_watts": 0,
+      "normalized_power": 0,
+      "variability_index": null,
+      "polarization_index": 0
+    },
+    "push_errors": null,
+    "athlete_cannot_edit": false,
+    "hide_from_athlete": false,
+    "structure_read_only": false,
+    "created_by_id": "i697752",
+    "shared_event_id": null,
+    "entered": false,
+    "carbs_per_hour": null,
+    "sub_type": null,
+    "distance": 0.0,
+    "tags": null,
+    "attachments": null,
+    "oauth_client_id": null,
+    "external_id": null,
+    "load_target": null,
+    "time_target": null,
+    "distance_target": null,
+    "training_availability": "NORMAL",
+    "max_training_time": null,
+    "can_train_sports": null,
+    "plan_athlete_id": null,
+    "plan_folder_id": null,
+    "plan_workout_id": null,
+    "plan_applied": null,
+    "icu_intensity": 77.45966,
+    "strain_score": null,
+    "plan_name": null,
+    "paired_activity_id": null
+  },
+  {
+    "id": 160252764,
+    "start_date_local": "2026-11-25T07:05:00",
+    "icu_training_load": 40,
+    "icu_atl": 19.408804,
+    "icu_ctl": 14.620014,
+    "type": "Run",
+    "carbs_used": null,
+    "ss_p_max": null,
+    "ss_w_prime": null,
+    "ss_cp": null,
+    "calendar_id": 1,
+    "uid": "00d4cd26-339b-42e7-bf4c-41f3c495eeae",
+    "athlete_id": "i697752",
+    "category": "WORKOUT",
+    "end_date_local": "2026-11-25T08:05:00",
+    "name": "Slot 2B: Aerobe Basis & Z2 Dauerlauf (45m)",
+    "description": "Warmup\n- 10m Z1 HR\n\nMain Set\n- 30m Z2 HR\n\nCooldown\n- 5m Z1 HR\n",
+    "indoor": null,
+    "color": null,
+    "moving_time": 2700,
+    "icu_ftp": null,
+    "w_prime": null,
+    "p_max": null,
+    "atl_days": null,
+    "ctl_days": null,
+    "updated": "2026-11-24T19:30:54.981+00:00",
+    "not_on_fitness_chart": false,
+    "show_as_note": false,
+    "show_on_ctl_line": false,
+    "for_week": false,
+    "target": null,
+    "joules": null,
+    "joules_above_ftp": null,
+    "workout_doc": {
+      "steps": [
+        {
+          "hr": {
+            "units": "hr_zone",
+            "value": 1
+          },
+          "warmup": true,
+          "duration": 600
+        },
+        {
+          "hr": {
+            "units": "hr_zone",
+            "value": 2
+          },
+          "duration": 1800
+        },
+        {
+          "hr": {
+            "units": "hr_zone",
+            "value": 1
+          },
+          "cooldown": true,
+          "duration": 300
+        }
+      ],
+      "locales": [],
+      "options": {},
+      "distance": 0,
+      "duration": 2700,
+      "zoneTimes": [
+        {
+          "id": "Z1",
+          "secs": 900
+        },
+        {
+          "id": "Z2",
+          "secs": 1800
+        },
+        {
+          "id": "Z3",
+          "secs": 0
+        },
+        {
+          "id": "Z4",
+          "secs": 0
+        },
+        {
+          "id": "Z5",
+          "secs": 0
+        }
+      ],
+      "strain_score": null,
+      "average_watts": 0,
+      "normalized_power": 0,
+      "variability_index": null,
+      "polarization_index": 0
+    },
+    "push_errors": null,
+    "athlete_cannot_edit": false,
+    "hide_from_athlete": false,
+    "structure_read_only": false,
+    "created_by_id": "i697752",
+    "shared_event_id": null,
+    "entered": false,
+    "carbs_per_hour": null,
+    "sub_type": null,
+    "distance": 0.0,
+    "tags": null,
+    "attachments": null,
+    "oauth_client_id": null,
+    "external_id": null,
+    "load_target": null,
+    "time_target": null,
+    "distance_target": null,
+    "training_availability": "NORMAL",
+    "max_training_time": null,
+    "can_train_sports": null,
+    "plan_athlete_id": null,
+    "plan_folder_id": null,
+    "plan_workout_id": null,
+    "plan_applied": null,
+    "icu_intensity": 73.02967,
+    "strain_score": null,
+    "plan_name": null,
+    "paired_activity_id": null
+  }
+]

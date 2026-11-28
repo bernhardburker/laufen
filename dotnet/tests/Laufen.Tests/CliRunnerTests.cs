@@ -798,14 +798,14 @@ public class CliRunnerTests
     [Test]
     public void RunReviewEvaluatesRecentBerniRunsInDryRunWithoutWritingDiskFiles()
     {
-        var root = ResolveWorkspaceRoot();
-        var dotNetReviewsPath = Path.Combine(root, "athletes", "berni", "run_reviews_dotnet.json");
+        var fixtureLayout = TestWorkspaceHelper.GetFixtureLayout();
+        var dotNetReviewsPath = Path.Combine(fixtureLayout.RootDirectory, "athletes", "berni", "run_reviews_dotnet.json");
         var reviewsExisted = File.Exists(dotNetReviewsPath);
 
         using var stdout = new StringWriter();
         using var stderr = new StringWriter();
         var exitCode = LaufenCliRunner.Run(
-            ["review", "--athlete", "berni", "--limit", "3", "--dry-run"],
+            ["review", "--athlete", "berni", "--limit", "3", "--dry-run", "--workspace", fixtureLayout.RootDirectory],
             stdout,
             stderr,
             AppContext.BaseDirectory);
@@ -820,7 +820,7 @@ public class CliRunnerTests
         using var jsonOut = new StringWriter();
         using var jsonErr = new StringWriter();
         var jsonExit = LaufenCliRunner.Run(
-            ["review", "--athlete", "berni", "--activity-id", "i209021118", "--dry-run", "--json"],
+            ["review", "--athlete", "berni", "--activity-id", "i209021118", "--dry-run", "--json", "--workspace", fixtureLayout.RootDirectory],
             jsonOut,
             jsonErr,
             AppContext.BaseDirectory);

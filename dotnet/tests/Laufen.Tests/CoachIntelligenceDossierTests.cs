@@ -7,7 +7,7 @@ namespace Laufen.Tests;
 public class CoachIntelligenceDossierTests
 {
     private static WorkspaceLayout ResolveRepositoryLayout() =>
-        WorkspaceLayout.DiscoverFrom(AppContext.BaseDirectory);
+        TestWorkspaceHelper.GetFixtureLayout();
 
     [Test]
     public void IntervalSummaryParserParsesMinutesOnlyWithoutTruncatingHeartRate()

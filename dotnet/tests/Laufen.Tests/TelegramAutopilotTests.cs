@@ -15,7 +15,7 @@ public sealed class TelegramAutopilotTests
     [Test]
     public void StrictJsonLoaderDeserializesRealBerniTelegramState()
     {
-        var layout = WorkspaceLayout.DiscoverFrom(AppContext.BaseDirectory);
+        var layout = TestWorkspaceHelper.GetFixtureLayout();
         var state = StrictJsonLoader.LoadTelegramState(layout, "berni");
 
         Assert.That(state, Is.Not.Null);

@@ -1,0 +1,19 @@
+{
+  "last_briefing_date": "2026-11-04",
+  "current_proposal": {
+    "target_date": "2026-11-05",
+    "name": "Speed- & Kadenztraining (8x 1m Speed / Pendellauf)",
+    "description": "Warmup\n- 15m Z1-Z2 HR\n\n8x\n- 1m 05:10-05:25/km Pace\n- 1m Recovery Z1 HR\n\nCooldown\n- 18m Z1 HR\n",
+    "event_id": 151981823,
+    "is_rest_day_today": true
+  },
+  "notified_activity_ids": [
+    "i202170978",
+    "i203449631",
+    "i205281485"
+  ],
+  "last_evening_preview_date": "2026-11-03",
+  "last_activities_poll_ts": 1793815229.040028,
+  "pending_run_note": null,
+  "awaiting_run_note_for_id": null
+}

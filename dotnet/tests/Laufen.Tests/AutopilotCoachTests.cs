@@ -9,7 +9,7 @@ namespace Laufen.Tests;
 public class AutopilotCoachTests
 {
     private static WorkspaceLayout ResolveRepositoryLayout() =>
-        WorkspaceLayout.DiscoverFrom(AppContext.BaseDirectory);
+        TestWorkspaceHelper.GetFixtureLayout();
 
     private const string ValidBerniReentryPlanJson = """
         {

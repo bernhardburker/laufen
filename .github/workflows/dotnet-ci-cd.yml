@@ -39,6 +39,11 @@ jobs:
       - name: 🏗️ Build (Release)
         run: dotnet build dotnet/Laufen.sln -c Release --no-restore
 
+      - name: 🐍 Python-Umgebung für Parity-Tests initialisieren
+        run: |
+          chmod +x ./init.sh
+          ./init.sh
+
       - name: 🧪 Tests ausführen
         run: dotnet test dotnet/Laufen.sln -c Release --no-build --verbosity normal
 

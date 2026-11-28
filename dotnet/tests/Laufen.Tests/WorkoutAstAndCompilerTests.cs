@@ -8,7 +8,7 @@ namespace Laufen.Tests;
 public class WorkoutAstAndCompilerTests
 {
     private static WorkspaceLayout ResolveRepositoryLayout() =>
-        WorkspaceLayout.DiscoverFrom(AppContext.BaseDirectory);
+        TestWorkspaceHelper.GetFixtureLayout();
 
     private static WorkoutTargetSpec HrZone(int start, int? end = null) => new()
     {

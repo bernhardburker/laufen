@@ -9,27 +9,10 @@ namespace Laufen.Tests;
 
 public class CalendarEventContractTests
 {
-    private static WorkspaceLayout ResolveRepositoryLayout()
-    {
-        var current = new DirectoryInfo(AppContext.BaseDirectory);
-        while (current is not null)
-        {
-            var candidate = Path.Combine(current.FullName, "athletes", "registry.json");
-            if (File.Exists(candidate))
-            {
-                return WorkspaceLayout.FromRoot(current.FullName);
-            }
-
-            current = current.Parent;
-        }
-
-        throw new DirectoryNotFoundException("Could not locate repository root containing 'athletes/registry.json'.");
-    }
-
     [Test]
     public void LoadCalendarEventsFromRealBerniWorkspaceDeserializesStrictly()
     {
-        var layout = ResolveRepositoryLayout();
+        var layout = TestWorkspaceHelper.GetFixtureLayout();
 
         var events = StrictJsonLoader.LoadCalendarEvents(layout, "berni");
 
@@ -88,13 +71,14 @@ public class CalendarEventContractTests
     [TestCase("2026-11-11")]
     public void GetCalendarContextMatchesPythonExtractMarkersOnRealBerniEvents(string refDateIso)
     {
-        var layout = ResolveRepositoryLayout();
-        var events = StrictJsonLoader.LoadCalendarEvents(layout, "berni");
+        var fixtureLayout = TestWorkspaceHelper.GetFixtureLayout();
+        var repoLayout = TestWorkspaceHelper.GetRepositoryLayout();
+        var events = StrictJsonLoader.LoadCalendarEvents(fixtureLayout, "berni");
         var refDate = DateOnly.Parse(refDateIso, CultureInfo.InvariantCulture);
 
         var cs = PlanningMarkersCalculator.GetCalendarContext(events, refDate);
 
-        var pythonExec = Path.Combine(layout.RootDirectory, ".venv", "bin", "python");
+        var pythonExec = Path.Combine(repoLayout.RootDirectory, ".venv", "bin", "python");
         const string script = """
             import datetime, json, sys
             from pathlib import Path
@@ -105,11 +89,11 @@ public class CalendarEventContractTests
             print(json.dumps(get_calendar_context(events, ref_d)))
             """;
 
-        var eventsPath = Path.Combine(layout.AthletesDirectory, "berni", "calendar_events.json");
+        var eventsPath = Path.Combine(fixtureLayout.AthletesDirectory, "berni", "calendar_events.json");
         var startInfo = new ProcessStartInfo
         {
             FileName = pythonExec,
-            WorkingDirectory = layout.RootDirectory,
+            WorkingDirectory = repoLayout.RootDirectory,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false
