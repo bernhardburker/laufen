@@ -102,6 +102,7 @@ public static class StageMilestoneEvaluator
             Id = dossier.Athlete.Id,
             Name = dossier.Athlete.Name,
             TargetRunsPerWeek = dossier.Athlete.TargetRunsPerWeek,
+            Goals = dossier.Athlete.Goals,
             TimeBudgets = dossier.Athlete.TimeBudgets,
             HeartRate = new HeartRateProfile
             {
@@ -203,7 +204,14 @@ public static class StageMilestoneEvaluator
             ? historicalClean.Max(b => b.DurationMinutes)
             : 40.0;
 
-        var weekendCap = (double)(profile.TimeBudgets?.TypicalWeekendMaxMinutes ?? 60);
+        var weekendMaxBudget = profile.TimeBudgets?.TypicalWeekendMaxMinutes
+            ?? (profile.Goals?.Process?.TimeBudgetMinutes?.Weekend is { Count: >= 2 } we ? we[1] : (int?)null);
+        var targetLongRun = profile.Goals?.Mesocycle?.TargetLongRunMin;
+        var weekendCap = (double)(targetLongRun ?? weekendMaxBudget ?? 60);
+        if (weekendMaxBudget.HasValue && targetLongRun.HasValue)
+        {
+            weekendCap = Math.Min(targetLongRun.Value, weekendMaxBudget.Value);
+        }
         var effectiveCap = Math.Max(45.0, weekendCap);
         var targetMinutes = baselineLongest >= effectiveCap
             ? effectiveCap

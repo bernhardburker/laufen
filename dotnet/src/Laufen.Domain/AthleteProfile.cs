@@ -61,6 +61,7 @@ public sealed record AthleteProfile
 
 /// <summary>
 /// Optional athlete training goals and block focus used by the agentic coach.
+/// Supports both legacy flat fields and structured 3-horizon goal definitions.
 /// </summary>
 public sealed record AthleteGoalsProfile
 {
@@ -72,6 +73,81 @@ public sealed record AthleteGoalsProfile
 
     [JsonPropertyName("current_focus")]
     public string? CurrentFocus { get; init; }
+
+    [JsonPropertyName("strategy")]
+    public string? Strategy { get; init; }
+
+    [JsonPropertyName("primary_distances_km")]
+    public IReadOnlyList<double>? PrimaryDistancesKm { get; init; }
+
+    [JsonPropertyName("excluded_distances_km")]
+    public IReadOnlyList<double>? ExcludedDistancesKm { get; init; }
+
+    [JsonPropertyName("long_term")]
+    public AthleteGoalsLongTerm? LongTerm { get; init; }
+
+    [JsonPropertyName("mesocycle")]
+    public AthleteGoalsMesocycle? Mesocycle { get; init; }
+
+    [JsonPropertyName("process")]
+    public AthleteGoalsProcess? Process { get; init; }
+}
+
+public sealed record AthleteGoalsLongTerm
+{
+    [JsonPropertyName("summary")]
+    public string? Summary { get; init; }
+
+    [JsonPropertyName("target_z2_duration_min")]
+    public int? TargetZ2DurationMin { get; init; }
+
+    [JsonPropertyName("target_z2_efficiency_pace")]
+    public string? TargetZ2EfficiencyPace { get; init; }
+
+    [JsonPropertyName("measurement")]
+    public string? Measurement { get; init; }
+}
+
+public sealed record AthleteGoalsMesocycle
+{
+    [JsonPropertyName("focus")]
+    public string? Focus { get; init; }
+
+    [JsonPropertyName("summary")]
+    public string? Summary { get; init; }
+
+    [JsonPropertyName("target_long_run_min")]
+    public int? TargetLongRunMin { get; init; }
+
+    [JsonPropertyName("preferred_quality_variety")]
+    public IReadOnlyList<string>? PreferredQualityVariety { get; init; }
+}
+
+public sealed record AthleteGoalsProcess
+{
+    [JsonPropertyName("target_runs_per_week")]
+    public int? TargetRunsPerWeek { get; init; }
+
+    [JsonPropertyName("consistency_mode")]
+    public string? ConsistencyMode { get; init; }
+
+    [JsonPropertyName("time_budget_minutes")]
+    public AthleteGoalsTimeBudgetMinutes? TimeBudgetMinutes { get; init; }
+
+    [JsonPropertyName("constraints")]
+    public IReadOnlyList<string>? Constraints { get; init; }
+
+    [JsonPropertyName("load_tolerance")]
+    public string? LoadTolerance { get; init; }
+}
+
+public sealed record AthleteGoalsTimeBudgetMinutes
+{
+    [JsonPropertyName("weekday")]
+    public IReadOnlyList<int>? Weekday { get; init; }
+
+    [JsonPropertyName("weekend")]
+    public IReadOnlyList<int>? Weekend { get; init; }
 }
 
 /// <summary>

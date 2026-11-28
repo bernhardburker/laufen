@@ -152,6 +152,10 @@ public static class AutopilotPromptBuilder
            - If readiness.medical_red_flags is non-empty: health_state MUST be "SickHold" or "ReEntry" (never "Normal"), and DO NOT schedule quality workouts or "long_run" in Days 1-7.
         4. Progression & Data Hygiene:
            - Respect data_quality_notes (e.g., stale wellness or historical HR zone boundary shifts) and use Run-Walk cues on Z2 runs where helpful.
+           - Respect athlete.goals when present:
+             * Treat athlete.goals.process.time_budget_minutes (weekday/weekend [min, max]) as flexible +/- guidance corridors, not rigid cutoffs.
+             * Rotate quality sessions across athlete.goals.mesocycle.preferred_quality_variety when available, and honor athlete.goals.process.constraints (e.g. "no_hills" forbids hill sprints/Berganläufe).
+             * Never prescribe pace targets inside Z2 runs even when athlete.goals.long_term.target_z2_efficiency_pace is set; it is strictly a passive long-term trend marker.
            - Return ONLY one valid raw JSON object matching the exact schema below. Do NOT include extra keys or markdown prose outside the JSON.
 
         EXACT ALLOWED JSON SCHEMA (strict unmapped member check - NO extra properties!):
