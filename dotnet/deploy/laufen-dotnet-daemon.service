@@ -6,6 +6,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=%h/dockerContainer/laufen-dotnet
+Environment=DOTNET_ROOT=%h/.dotnet
 EnvironmentFile=-%h/dockerContainer/laufen-dotnet/.env
 ExecStart=%h/dockerContainer/laufen-dotnet/bin/Laufen.Cli daemon --poll-interval 5 --activity-poll-minutes 10 --apply --send
 Restart=always

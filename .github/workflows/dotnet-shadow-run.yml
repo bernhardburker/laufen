@@ -4,8 +4,7 @@ permissions:
   contents: read
 
 on:
-  schedule:
-    - cron: '15 6 * * *'
+  # Daily execution triggered via burkerserver crontab (dispatch-workflow.sh)
   workflow_dispatch:
     inputs:
       athlete:
@@ -37,8 +36,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Set .NET install directory
+        run: echo "DOTNET_INSTALL_DIR=$HOME/.dotnet" >> "$GITHUB_ENV"
+
       - name: Setup .NET 11 SDK
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v5
         with:
           global-json-file: dotnet/global.json
 
@@ -104,7 +106,7 @@ jobs:
           "$CLI_BIN" dashboard --athlete "$ATHLETE" --workspace "$TMP_WS" --output "$SHADOW_DIR/index.html"
 
       - name: Generate Python Live vs .NET Shadow Comparison Log
-        if: always()
+        if: always() && env.SHADOW_DIR != ''
         env:
           ATHLETE: ${{ inputs.athlete || 'berni' }}
         run: |
