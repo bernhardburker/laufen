@@ -264,25 +264,71 @@ public sealed partial class AgyLlmClient : ILlmClient
 }
 
 /// <summary>
-/// Direct Google Gemini REST API client using <see cref="HttpClient"/>.
+/// Direct Google Gemini REST API client using <see cref="HttpClient"/> with 1-step API fallback and <c>agy</c> CLI fallback.
 /// </summary>
 public sealed class GeminiApiLlmClient : ILlmClient
 {
+    public const string DefaultPrimaryModel = "gemini-4-hydrogen";
+    public const string DefaultFallbackModel = "gemini-3.8-flash";
+
     private static readonly HttpClient SharedHttpClient = new() { Timeout = TimeSpan.FromSeconds(90) };
 
     private readonly string _apiKey;
     private readonly string _model;
+    private readonly IReadOnlyList<string> _fallbackModels;
+    private readonly bool _fallbackToAgy;
+    private readonly ILlmClient? _agyFallbackClient;
     private readonly HttpClient _httpClient;
 
     public GeminiApiLlmClient(
         string? apiKey = null,
         string? model = null,
-        HttpClient? httpClient = null)
+        HttpClient? httpClient = null,
+        IReadOnlyList<string>? fallbackModels = null,
+        bool? fallbackToAgy = null,
+        ILlmClient? agyFallbackClient = null)
     {
-        _apiKey = !string.IsNullOrWhiteSpace(apiKey)
+        var resolvedKey = !string.IsNullOrWhiteSpace(apiKey)
             ? apiKey.Trim()
-            : (Environment.GetEnvironmentVariable("GEMINI_API_KEY") ?? string.Empty);
-        _model = string.IsNullOrWhiteSpace(model) ? "gemini-2.5-flash" : model.Trim();
+            : (Environment.GetEnvironmentVariable("GEMINI_API_KEY")
+               ?? Environment.GetEnvironmentVariable("ASSISTANT_API_KEY")
+               ?? string.Empty).Trim();
+        _apiKey = string.Equals(resolvedKey, "YOUR_GEMINI_API_KEY_HERE", StringComparison.Ordinal)
+            ? string.Empty
+            : resolvedKey;
+
+        var envModel = Environment.GetEnvironmentVariable("GEMINI_MODEL");
+        _model = !string.IsNullOrWhiteSpace(model)
+            ? model.Trim()
+            : (!string.IsNullOrWhiteSpace(envModel) ? envModel.Trim() : DefaultPrimaryModel);
+
+        if (fallbackModels is not null)
+        {
+            _fallbackModels = fallbackModels
+                .Where(m => !string.IsNullOrWhiteSpace(m))
+                .Select(m => m.Trim())
+                .ToList();
+        }
+        else
+        {
+            var envFallbacks = Environment.GetEnvironmentVariable("GEMINI_FALLBACK_MODELS");
+            _fallbackModels = envFallbacks is not null
+                ? envFallbacks.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList()
+                : [DefaultFallbackModel];
+        }
+
+        if (fallbackToAgy.HasValue)
+        {
+            _fallbackToAgy = fallbackToAgy.Value;
+        }
+        else
+        {
+            var envAgyFb = Environment.GetEnvironmentVariable("GEMINI_FALLBACK_TO_AGY");
+            _fallbackToAgy = string.IsNullOrWhiteSpace(envAgyFb)
+                || envAgyFb.Trim().ToLowerInvariant() is "1" or "true" or "yes" or "on";
+        }
+
+        _agyFallbackClient = agyFallbackClient;
         _httpClient = httpClient ?? SharedHttpClient;
     }
 
@@ -290,51 +336,123 @@ public sealed class GeminiApiLlmClient : ILlmClient
     {
         ArgumentNullException.ThrowIfNull(request);
 
+        var sw = Stopwatch.StartNew();
+        var errors = new List<string>();
+
         if (string.IsNullOrWhiteSpace(_apiKey))
         {
-            return new LlmResponse(false, string.Empty, "GEMINI_API_KEY is not set.", _model);
+            errors.Add("GEMINI_API_KEY is not set.");
         }
-
-        var url = $"https://generativelanguage.googleapis.com/v1beta/models/{Uri.EscapeDataString(_model)}:generateContent?key={Uri.EscapeDataString(_apiKey)}";
-        var contents = new List<object>();
-        if (!string.IsNullOrWhiteSpace(request.SystemPrompt))
+        else
         {
-            contents.Add(new { role = "user", parts = new[] { new { text = $"SYSTEM: {request.SystemPrompt}" } } });
-            contents.Add(new { role = "model", parts = new[] { new { text = "Understood." } } });
-        }
-
-        contents.Add(new { role = "user", parts = new[] { new { text = request.UserPrompt } } });
-
-        var payload = new
-        {
-            contents,
-            generationConfig = new
+            var candidateModels = new List<string> { _model };
+            foreach (var fb in _fallbackModels)
             {
-                temperature = 0.2,
-                responseMimeType = "application/json"
+                if (!candidateModels.Contains(fb, StringComparer.Ordinal))
+                {
+                    candidateModels.Add(fb);
+                }
             }
+
+            var payloadJson = SerializePayload(request);
+
+            foreach (var modelName in candidateModels)
+            {
+                var (response, abortRemainingApiModels) = await InvokeSingleModelAsync(modelName, payloadJson, cancellationToken).ConfigureAwait(false);
+                if (response.Success)
+                {
+                    sw.Stop();
+                    return response with { ElapsedSeconds = sw.Elapsed.TotalSeconds };
+                }
+
+                if (!string.IsNullOrWhiteSpace(response.Error))
+                {
+                    errors.Add(response.Error);
+                }
+
+                if (abortRemainingApiModels)
+                {
+                    break;
+                }
+            }
+        }
+
+        if (_fallbackToAgy)
+        {
+            var agyClient = _agyFallbackClient ?? new AgyLlmClient();
+            var agyResp = await agyClient.GenerateAsync(request, cancellationToken).ConfigureAwait(false);
+            sw.Stop();
+
+            if (agyResp.Success)
+            {
+                return agyResp with
+                {
+                    Model = string.IsNullOrWhiteSpace(agyResp.Model) ? "agy-fallback" : agyResp.Model,
+                    ElapsedSeconds = sw.Elapsed.TotalSeconds
+                };
+            }
+
+            errors.Add($"agy CLI fallback failed: {agyResp.Error}");
+            return new LlmResponse(false, string.Empty, string.Join("; ", errors), _model, sw.Elapsed.TotalSeconds);
+        }
+
+        sw.Stop();
+        return new LlmResponse(false, string.Empty, string.Join("; ", errors), _model, sw.Elapsed.TotalSeconds);
+    }
+
+    private static string SerializePayload(LlmRequest request)
+    {
+        var contents = new[]
+        {
+            new { role = "user", parts = new[] { new { text = request.UserPrompt } } }
         };
 
-        var sw = Stopwatch.StartNew();
+        var generationConfig = new
+        {
+            temperature = 0.2,
+            responseMimeType = "application/json"
+        };
+
+        if (string.IsNullOrWhiteSpace(request.SystemPrompt))
+        {
+            return JsonSerializer.Serialize(new { contents, generationConfig });
+        }
+
+        return JsonSerializer.Serialize(new
+        {
+            systemInstruction = new { parts = new[] { new { text = request.SystemPrompt } } },
+            contents,
+            generationConfig
+        });
+    }
+
+    private async Task<(LlmResponse Response, bool AbortRemainingApiModels)> InvokeSingleModelAsync(
+        string modelName,
+        string payloadJson,
+        CancellationToken cancellationToken)
+    {
+        var url = $"https://generativelanguage.googleapis.com/v1beta/models/{Uri.EscapeDataString(modelName)}:generateContent?key={Uri.EscapeDataString(_apiKey)}";
+
         try
         {
-            using var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+            using var content = new StringContent(payloadJson, Encoding.UTF8, "application/json");
             using var httpRequest = new HttpRequestMessage(HttpMethod.Post, url) { Content = content };
             httpRequest.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
 
             using var response = await _httpClient.SendAsync(httpRequest, cancellationToken).ConfigureAwait(false);
             var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            sw.Stop();
 
             if (!response.IsSuccessStatusCode)
             {
-                return new LlmResponse(false, string.Empty, $"Gemini API HTTP {(int)response.StatusCode}: {body}", _model, sw.Elapsed.TotalSeconds);
+                var statusCode = (int)response.StatusCode;
+                var abortApi = statusCode is 401 or 403;
+                return (new LlmResponse(false, string.Empty, $"Gemini API HTTP {statusCode} ({modelName}): {body}", modelName), abortApi);
             }
 
             using var doc = JsonDocument.Parse(body);
             if (!doc.RootElement.TryGetProperty("candidates", out var candidates) || candidates.GetArrayLength() == 0)
             {
-                return new LlmResponse(false, string.Empty, "No candidates returned from Gemini API.", _model, sw.Elapsed.TotalSeconds);
+                return (new LlmResponse(false, string.Empty, $"No candidates returned from Gemini API ({modelName}).", modelName), false);
             }
 
             var sb = new StringBuilder();
@@ -347,19 +465,28 @@ public sealed class GeminiApiLlmClient : ILlmClient
                 }
             }
 
-            return new LlmResponse(true, sb.ToString(), null, _model, sw.Elapsed.TotalSeconds);
+            var text = sb.ToString();
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                return (new LlmResponse(false, string.Empty, $"Empty text returned from Gemini API ({modelName}).", modelName), false);
+            }
+
+            return (new LlmResponse(true, text, null, modelName), false);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
         {
-            sw.Stop();
-            return new LlmResponse(false, string.Empty, $"Gemini API request failed: {ex.Message}", _model, sw.Elapsed.TotalSeconds);
+            return (new LlmResponse(false, string.Empty, $"Gemini API request failed ({modelName}): {ex.Message}", modelName), false);
         }
     }
 }
 
 public static class LlmClientFactory
 {
-    public static ILlmClient Create(string provider, string? model = null, string? stubResponseJson = null)
+    public static ILlmClient Create(
+        string provider,
+        string? model = null,
+        string? stubResponseJson = null,
+        WorkspaceLayout? layout = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(provider);
 
@@ -368,9 +495,49 @@ public static class LlmClientFactory
             "stub" or "mock" or "test" => new StubLlmClient(
                 stubResponseJson is not null ? [stubResponseJson] : [],
                 string.IsNullOrWhiteSpace(model) ? "stub-model" : model),
-            "agy" or "cli" or "antigravity" => new AgyLlmClient(model: model),
-            "gemini" or "api" or "google" => new GeminiApiLlmClient(model: model),
+            "agy" or "cli" or "antigravity" => new AgyLlmClient(
+                model: !string.IsNullOrWhiteSpace(model)
+                    ? model
+                    : (layout is not null ? DotEnvLoader.ResolveSecret(layout, "AGY_MODEL") : null)),
+            "gemini" or "api" or "google" => CreateGeminiClient(model, layout),
             _ => throw new ArgumentException($"Unsupported LLM provider '{provider}'. Expected stub, agy, or gemini.", nameof(provider))
         };
+    }
+
+    private static GeminiApiLlmClient CreateGeminiClient(string? explicitModel, WorkspaceLayout? layout)
+    {
+        var apiKey = layout is not null
+            ? (DotEnvLoader.ResolveSecret(layout, "GEMINI_API_KEY")
+               ?? DotEnvLoader.ResolveSecret(layout, "ASSISTANT_API_KEY"))
+            : null;
+        var resolvedModel = !string.IsNullOrWhiteSpace(explicitModel)
+            ? explicitModel
+            : (layout is not null ? DotEnvLoader.ResolveSecret(layout, "GEMINI_MODEL") : null);
+
+        IReadOnlyList<string>? fallbackModels = null;
+        var rawFallbacks = layout is not null ? DotEnvLoader.ResolveSecret(layout, "GEMINI_FALLBACK_MODELS") : null;
+        if (rawFallbacks is not null)
+        {
+            fallbackModels = rawFallbacks
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .ToList();
+        }
+
+        bool? fallbackToAgy = null;
+        var rawAgyFallback = layout is not null ? DotEnvLoader.ResolveSecret(layout, "GEMINI_FALLBACK_TO_AGY") : null;
+        if (!string.IsNullOrWhiteSpace(rawAgyFallback))
+        {
+            fallbackToAgy = rawAgyFallback.Trim().ToLowerInvariant() is "1" or "true" or "yes" or "on";
+        }
+
+        var agyModel = layout is not null ? DotEnvLoader.ResolveSecret(layout, "AGY_MODEL") : null;
+        var agyFallbackClient = new AgyLlmClient(model: agyModel);
+
+        return new GeminiApiLlmClient(
+            apiKey: apiKey,
+            model: resolvedModel,
+            fallbackModels: fallbackModels,
+            fallbackToAgy: fallbackToAgy,
+            agyFallbackClient: agyFallbackClient);
     }
 }

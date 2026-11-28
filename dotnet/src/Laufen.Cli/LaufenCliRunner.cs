@@ -378,7 +378,17 @@ public static partial class LaufenCliRunner
 
         if (a.Goals is not null || a.TimeBudgets is not null)
         {
-            stdout.WriteLine($"Profile Hints: goal='{a.Goals?.PrimaryGoal ?? "-"}' | focus='{a.Goals?.CurrentFocus ?? "-"}' | weekday={FormatRange(a.TimeBudgets?.TypicalWeekdayMinMinutes, a.TimeBudgets?.TypicalWeekdayMaxMinutes)}m | weekend={FormatRange(a.TimeBudgets?.TypicalWeekendMinMinutes, a.TimeBudgets?.TypicalWeekendMaxMinutes)}m");
+            var goalLabel = a.Goals?.PrimaryGoal ?? a.Goals?.Strategy ?? "-";
+            var focusLabel = a.Goals?.CurrentFocus ?? a.Goals?.Mesocycle?.Focus ?? "-";
+            var wdMin = a.TimeBudgets?.TypicalWeekdayMinMinutes
+                ?? (a.Goals?.Process?.TimeBudgetMinutes?.Weekday is { Count: >= 2 } wd ? wd[0] : (int?)null);
+            var wdMax = a.TimeBudgets?.TypicalWeekdayMaxMinutes
+                ?? (a.Goals?.Process?.TimeBudgetMinutes?.Weekday is { Count: >= 2 } wd2 ? wd2[1] : (int?)null);
+            var weMin = a.TimeBudgets?.TypicalWeekendMinMinutes
+                ?? (a.Goals?.Process?.TimeBudgetMinutes?.Weekend is { Count: >= 2 } we ? we[0] : (int?)null);
+            var weMax = a.TimeBudgets?.TypicalWeekendMaxMinutes
+                ?? (a.Goals?.Process?.TimeBudgetMinutes?.Weekend is { Count: >= 2 } we2 ? we2[1] : (int?)null);
+            stdout.WriteLine($"Profile Hints: goal='{goalLabel}' | focus='{focusLabel}' | weekday={FormatRange(wdMin, wdMax)}m | weekend={FormatRange(weMin, weMax)}m");
         }
 
         var loadStr = r.Ctl.HasValue && r.Atl.HasValue && r.Tsb.HasValue
@@ -956,11 +966,13 @@ public static partial class LaufenCliRunner
             stubJson = File.ReadAllText(parsed.StubResponsePath);
         }
 
-        var effectiveProvider = string.IsNullOrWhiteSpace(parsed.Provider) ? "agy" : parsed.Provider;
+        var effectiveProvider = !string.IsNullOrWhiteSpace(parsed.Provider)
+            ? parsed.Provider
+            : (DotEnvLoader.ResolveSecret(layout, "LLM_PROVIDER") ?? "agy");
         ILlmClient llmClient;
         try
         {
-            llmClient = LlmClientFactory.Create(effectiveProvider, parsed.Model, stubJson);
+            llmClient = LlmClientFactory.Create(effectiveProvider, parsed.Model, stubJson, layout);
         }
         catch (ArgumentException ex)
         {
@@ -1065,7 +1077,9 @@ public static partial class LaufenCliRunner
             currentBlockFocus: existingCompass?.CurrentBlockFocus,
             forceManual: parsed.Force);
 
-        var effectiveProvider = string.IsNullOrWhiteSpace(parsed.Provider) ? "agy" : parsed.Provider;
+        var effectiveProvider = !string.IsNullOrWhiteSpace(parsed.Provider)
+            ? parsed.Provider
+            : (DotEnvLoader.ResolveSecret(layout, "LLM_PROVIDER") ?? "agy");
 
         if (!gate.ShouldNarrate)
         {
@@ -1104,7 +1118,7 @@ public static partial class LaufenCliRunner
         {
             llmClient = (effectiveProvider.Trim().ToLowerInvariant() is "stub" or "mock" or "test") && stubJson is null
                 ? new NarrativeStubLlmClient()
-                : LlmClientFactory.Create(effectiveProvider, parsed.Model, stubJson);
+                : LlmClientFactory.Create(effectiveProvider, parsed.Model, stubJson, layout);
         }
         catch (ArgumentException ex)
         {
@@ -1496,7 +1510,7 @@ public static partial class LaufenCliRunner
         {
             llmClient = effectiveProvider is "stub" or "mock" or "test"
                 ? new SimulationStubLlmClient()
-                : LlmClientFactory.Create(effectiveProvider, parsed.Model);
+                : LlmClientFactory.Create(effectiveProvider, parsed.Model, layout: layout);
         }
         catch (ArgumentException ex)
         {
@@ -2183,11 +2197,13 @@ public static partial class LaufenCliRunner
             stubJson = File.ReadAllText(parsed.StubResponsePath);
         }
 
-        var effectiveProvider = string.IsNullOrWhiteSpace(parsed.Provider) ? "agy" : parsed.Provider;
+        var effectiveProvider = !string.IsNullOrWhiteSpace(parsed.Provider)
+            ? parsed.Provider
+            : (DotEnvLoader.ResolveSecret(layout, "LLM_PROVIDER") ?? "agy");
         ILlmClient llmClient;
         try
         {
-            llmClient = LlmClientFactory.Create(effectiveProvider, parsed.Model, stubJson);
+            llmClient = LlmClientFactory.Create(effectiveProvider, parsed.Model, stubJson, layout);
         }
         catch (ArgumentException ex)
         {
@@ -2273,7 +2289,9 @@ public static partial class LaufenCliRunner
             stubJson = File.ReadAllText(parsed.StubResponsePath);
         }
 
-        var effectiveProvider = string.IsNullOrWhiteSpace(parsed.Provider) ? "agy" : parsed.Provider;
+        var effectiveProvider = !string.IsNullOrWhiteSpace(parsed.Provider)
+            ? parsed.Provider
+            : (DotEnvLoader.ResolveSecret(layout, "LLM_PROVIDER") ?? "agy");
         ILlmClient plannerLlm;
         ILlmClient narratorLlm;
         try
@@ -2281,10 +2299,10 @@ public static partial class LaufenCliRunner
             var isDefaultStub = effectiveProvider.Trim().ToLowerInvariant() is "stub" or "mock" or "test" && stubJson is null;
             plannerLlm = isDefaultStub
                 ? new SimulationStubLlmClient()
-                : LlmClientFactory.Create(effectiveProvider, parsed.Model, stubJson);
+                : LlmClientFactory.Create(effectiveProvider, parsed.Model, stubJson, layout);
             narratorLlm = isDefaultStub
                 ? new NarrativeStubLlmClient()
-                : LlmClientFactory.Create(effectiveProvider, parsed.Model, stubJson);
+                : LlmClientFactory.Create(effectiveProvider, parsed.Model, stubJson, layout);
         }
         catch (ArgumentException ex)
         {

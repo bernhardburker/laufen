@@ -18,7 +18,7 @@
    - External packages (`pytest`, `pytest-bdd`) are restricted strictly to `.venv` for offline/staging test execution.
 2. **Deterministic Telemetry First, Cognitive Synthesis Second**:
    - Python deterministically computes all physiological metrics (7-zone HR distribution, Aerobic Efficiency Factor, Banister CTL/ATL/TSB, interval splits, and readiness counts).
-   - The LLM ([`src/llm/client.py`](../src/llm/client.py)) interprets pre-computed facts and phrases human coaching guidance; it never calculates raw telemetry or invents numeric thresholds.
+   - The LLM ([`src/llm/client.py`](../src/llm/client.py) and [`dotnet/src/Laufen.Infrastructure/LlmClients.cs`](../dotnet/src/Laufen.Infrastructure/LlmClients.cs)) interprets pre-computed facts and phrases human coaching guidance; it never calculates raw telemetry or invents numeric thresholds. In `.NET 11`, `--provider agy` is the default, with an optional direct Gemini REST provider (`--provider gemini` / `LLM_PROVIDER=gemini`: `gemini-4-hydrogen` -> `gemini-3.8-flash` -> automatic `agy` CLI fallback).
 3. **Multi-Tenant & Configuration Isolation via [`src/athletes.py`](../src/athletes.py)**:
    - [`athletes/registry.json`](../athletes/registry.json) maps each athlete slug (`berni`, `berni-test`, etc.) to an isolated directory `athletes/<slug>/` and an unguessable dashboard output path `dist/<dashboard_slug>/index.html`.
    - **No Hardcoded Athlete Preferences in Code**: Heart rate zones, weekly run frequency, consecutive-day recovery rules, and weekly periodization slots are **athlete-specific configurations** stored in `athletes/<slug>/athlete.json`. Engine code must never hardcode one athlete's personal HR thresholds or weekday preferences for other tenants.
@@ -143,6 +143,12 @@ Weekly training structure is **not hardcoded globally**; every athlete defines t
     - `role`: Functional role in the training week (e.g., `quality`, `flexible`, `base_anchor`)
     - `allowed_days`: List of weekdays (`monday`..`sunday`) on which this slot applies
     - `allowed_types` & `preferred_type`: Permitted workout archetypes from `workouts/templates/`
+- **Athlete-Specific Goals & Flexible Time Budgets (`goals`)**:
+  - `athletes/<slug>/athlete.json` may define an optional `goals` object (`AthleteGoalsContract`) structured into three horizons:
+    - `long_term`: Outcome direction (`summary`, `target_z2_duration_min`, `target_z2_efficiency_pace` as a passive trend marker only), plus `primary_distances_km` / `excluded_distances_km` to focus Riegel race predictions.
+    - `mesocycle`: 4–8 week training block focus (`target_long_run_min` for progressive Slot 3 scaling, `preferred_quality_variety` for rotating flat-terrain quality templates).
+    - `process`: Sustainable habits & flexible ranges (`target_runs_per_week`, `consistency_mode`, `time_budget_minutes.weekday` / `weekend` as `[min, max]` guidance corridors rather than hard cutoffs, and terrain `constraints` such as `no_hills`).
+  - `sync_athlete.py` preserves `goals` across profile syncs, `extract_markers.py` computes deterministic `goal_progress` telemetry, `schedule_workout.py` applies progressive Slot 3 duration and quality rotation, and `ai_coach.py` embeds the SOLL vs. IST goal context into the coaching prompt.
 - **Heart Rate Thresholds (`heart_rate`)**:
   - `max_hr`, `resting_hr`, `lthr`, and `zones` (`z1_recovery`, `z2_aerobic`, `z3_tempo`, `z4_subthreshold` / `z4_threshold`, `z5_vo2max`) are synced per athlete via `./run sync-profile --athlete <slug>`.
 
