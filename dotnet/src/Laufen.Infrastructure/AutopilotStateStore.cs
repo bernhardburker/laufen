@@ -394,6 +394,10 @@ public static class AutopilotStateStore
         var logSb = new StringBuilder();
         logSb.Append(CultureInfo.InvariantCulture, $"## {refDate:yyyy-MM-dd} `{trigger}` (`{provider}`) — {nowUtc:yyyy-MM-dd HH:mm:ss 'UTC'}").AppendLine();
         logSb.Append(CultureInfo.InvariantCulture, $"- **Hysteresis:** `shouldReplan={cycleResult.Hysteresis.ShouldReplan}` (`{cycleResult.Hysteresis.ReasonCode}`)").AppendLine();
+        if (!string.IsNullOrWhiteSpace(cycleResult.PlanningOutcome?.TraceEntry.Model))
+        {
+            logSb.Append(CultureInfo.InvariantCulture, $"- **Planner Model:** `{cycleResult.PlanningOutcome.TraceEntry.Model}`").AppendLine();
+        }
         logSb.Append(CultureInfo.InvariantCulture, $"- **Health State:** `{cycleResult.UpdatedCompass?.HealthState ?? "-"}`").AppendLine();
         if (watchItems.Count > 0)
         {

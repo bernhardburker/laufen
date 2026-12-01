@@ -522,6 +522,87 @@ public class AutopilotCoachTests
         Assert.That(GeminiApiLlmClient.NormalizeApiKey(" real-key "), Is.EqualTo("real-key"));
     }
 
+    [Test]
+    [NonParallelizable]
+    public void LlmClientFactoryResolveEffectiveProviderDefaultsToGeminiAndRespectsPrecedence()
+    {
+        var previousProvider = Environment.GetEnvironmentVariable("LLM_PROVIDER");
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"laufen-provider-test-{Guid.NewGuid():N}");
+        var athletesDir = Path.Combine(tempRoot, "athletes");
+        Directory.CreateDirectory(athletesDir);
+        var layout = new WorkspaceLayout(tempRoot, athletesDir);
+
+        try
+        {
+            Environment.SetEnvironmentVariable("LLM_PROVIDER", null);
+
+            Assert.That(LlmClientFactory.DefaultProvider, Is.EqualTo("gemini"));
+            Assert.That(LlmClientFactory.ResolveEffectiveProvider(null), Is.EqualTo("gemini"));
+            Assert.That(LlmClientFactory.ResolveEffectiveProvider(null, layout), Is.EqualTo("gemini"));
+
+            File.WriteAllText(Path.Combine(tempRoot, ".env"), "LLM_PROVIDER=agy\n", Encoding.UTF8);
+            Assert.That(LlmClientFactory.ResolveEffectiveProvider(null, layout), Is.EqualTo("agy"));
+            Assert.That(LlmClientFactory.ResolveEffectiveProvider("stub", layout), Is.EqualTo("stub"));
+
+            Environment.SetEnvironmentVariable("LLM_PROVIDER", "agy");
+            Assert.That(LlmClientFactory.ResolveEffectiveProvider(null), Is.EqualTo("agy"));
+            Assert.That(LlmClientFactory.ResolveEffectiveProvider("gemini", layout), Is.EqualTo("gemini"));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("LLM_PROVIDER", previousProvider);
+            if (Directory.Exists(tempRoot))
+            {
+                Directory.Delete(tempRoot, recursive: true);
+            }
+        }
+    }
+
+    [Test]
+    [NonParallelizable]
+    public async Task GeminiApiClientWithoutApiKeyFallsBackToAgyOrReturnsError()
+    {
+        var previousGeminiKey = Environment.GetEnvironmentVariable("GEMINI_API_KEY");
+        var previousAssistantKey = Environment.GetEnvironmentVariable("ASSISTANT_API_KEY");
+
+        try
+        {
+            Environment.SetEnvironmentVariable("GEMINI_API_KEY", null);
+            Environment.SetEnvironmentVariable("ASSISTANT_API_KEY", null);
+
+            using var unusedHandler = new StubHttpMessageHandler(_ =>
+                throw new InvalidOperationException("HTTP endpoint must not be called when API key is missing."));
+            using var httpClient = new HttpClient(unusedHandler);
+            var stubAgy = new StubLlmClient(["{\"fallback\":\"agy-no-key\"}"], model: "agy-default");
+
+            var clientWithFallback = new GeminiApiLlmClient(
+                apiKey: null,
+                httpClient: httpClient,
+                fallbackToAgy: true,
+                agyFallbackClient: stubAgy);
+
+            var respFallback = await clientWithFallback.GenerateAsync(new LlmRequest("sys", "user"));
+            Assert.That(respFallback.Success, Is.True);
+            Assert.That(respFallback.Text, Is.EqualTo("{\"fallback\":\"agy-no-key\"}"));
+            Assert.That(respFallback.Model, Is.EqualTo("agy-default"));
+            Assert.That(stubAgy.RecordedRequests, Has.Count.EqualTo(1));
+
+            var clientNoFallback = new GeminiApiLlmClient(
+                apiKey: "YOUR_GEMINI_API_KEY_HERE",
+                httpClient: httpClient,
+                fallbackToAgy: false);
+
+            var respError = await clientNoFallback.GenerateAsync(new LlmRequest("sys", "user"));
+            Assert.That(respError.Success, Is.False);
+            Assert.That(respError.Error, Does.Contain("GEMINI_API_KEY is not set."));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("GEMINI_API_KEY", previousGeminiKey);
+            Environment.SetEnvironmentVariable("ASSISTANT_API_KEY", previousAssistantKey);
+        }
+    }
+
     private sealed class StubHttpMessageHandler(Func<HttpRequestMessage, HttpResponseMessage> handler)
         : HttpMessageHandler
     {

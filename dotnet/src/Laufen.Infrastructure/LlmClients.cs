@@ -503,6 +503,24 @@ public sealed class GeminiApiLlmClient : ILlmClient
 
 public static class LlmClientFactory
 {
+    public const string DefaultProvider = "gemini";
+
+    public static string ResolveEffectiveProvider(string? explicitProvider, WorkspaceLayout? layout = null)
+    {
+        if (!string.IsNullOrWhiteSpace(explicitProvider))
+        {
+            return explicitProvider.Trim();
+        }
+
+        var configured = layout is not null
+            ? DotEnvLoader.ResolveSecret(layout, "LLM_PROVIDER")
+            : Environment.GetEnvironmentVariable("LLM_PROVIDER");
+
+        return !string.IsNullOrWhiteSpace(configured)
+            ? configured.Trim()
+            : DefaultProvider;
+    }
+
     public static ILlmClient Create(
         string provider,
         string? model = null,

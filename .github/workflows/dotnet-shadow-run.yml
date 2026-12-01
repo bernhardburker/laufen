@@ -14,10 +14,10 @@ on:
         type: string
         default: 'berni'
       provider:
-        description: 'LLM provider (agy, gemini, stub)'
+        description: 'LLM provider (gemini, agy, stub)'
         required: false
         type: string
-        default: 'agy'
+        default: 'gemini'
       force_replan:
         description: 'Bypass anti-churn hysteresis and force planning'
         required: false
@@ -94,13 +94,19 @@ jobs:
       - name: Compute 4-stage reviews and run .NET Autopilot shadow cycle
         env:
           ATHLETE: ${{ inputs.athlete || 'berni' }}
-          PROVIDER: ${{ inputs.provider || 'agy' }}
+          PROVIDER: ${{ inputs.provider || 'gemini' }}
           FORCE_REPLAN: ${{ inputs.force_replan || false }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
           set -euo pipefail
           "$CLI_BIN" review --athlete "$ATHLETE" --limit 5 --workspace "$TMP_WS"
           if [ -f "$TMP_WS/athletes/$ATHLETE/run_reviews_dotnet.json" ]; then
             cp -f "$TMP_WS/athletes/$ATHLETE/run_reviews_dotnet.json" "$SHADOW_DIR/run_reviews_dotnet.json"
+          fi
+          if [ "$PROVIDER" = "gemini" ] && [ -z "${GEMINI_API_KEY:-}" ]; then
+            if ! awk -F= '/^[[:space:]]*(export[[:space:]]+)?(GEMINI_API_KEY|ASSISTANT_API_KEY)[[:space:]]*=/ { v=$2; gsub(/^["\047[:space:]]+|["\047[:space:]]+$/, "", v); if (v != "" && v != "YOUR_GEMINI_API_KEY_HERE") found=1 } END { exit(found ? 0 : 1) }' "$TMP_WS/.env" 2>/dev/null; then
+              echo "::warning ::GEMINI_API_KEY is not configured in GitHub Secrets or $PROD_DIR/.env — GeminiApiLlmClient will fall back to agy CLI."
+            fi
           fi
           EXTRA_ARGS=()
           if [ "$FORCE_REPLAN" = "true" ]; then

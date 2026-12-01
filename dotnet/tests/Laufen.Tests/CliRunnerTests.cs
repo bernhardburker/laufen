@@ -58,6 +58,18 @@ public class CliRunnerTests
     }
 
     [Test]
+    public void RunHelpDocumentsGeminiAsDefaultProvider()
+    {
+        using var stdout = new StringWriter();
+        using var stderr = new StringWriter();
+
+        var exitCode = LaufenCliRunner.Run(["help"], stdout, stderr);
+
+        Assert.That(exitCode, Is.EqualTo(0));
+        Assert.That(stdout.ToString(), Does.Contain("default: gemini"));
+    }
+
+    [Test]
     public void RunAthletesJsonReturnsRegisteredTenants()
     {
         using var stdout = new StringWriter();
@@ -1157,9 +1169,11 @@ public class CliRunnerTests
                 AppContext.BaseDirectory);
 
             Assert.That(exitCode, Is.EqualTo(0), stderr.ToString());
+            Assert.That(stdout.ToString(), Does.Contain("model="));
             Assert.That(stdout.ToString(), Does.Contain("Shadow Logs:"));
             Assert.That(File.Exists(compassInWorkspace), Is.EqualTo(compassExisted));
             Assert.That(File.Exists(traceInWorkspace), Is.EqualTo(traceExisted));
+            Assert.That(File.ReadAllText(Path.Combine(shadowDir, "shadow_log.md")), Does.Contain("- **Planner Model:**"));
 
             string[] expectedFiles =
             [

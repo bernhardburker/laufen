@@ -44,11 +44,14 @@ INTERVALS_ATHLETE_ID=i697752
 TELEGRAM_BOT_TOKEN=123456:ABC-DEF...
 TELEGRAM_ALLOWED_USER_IDS=157754568
 
-# Optional: LLM Provider ("agy" default, "gemini" with Hydrogen -> 1 API fallback -> agy CLI fallback, or "mock")
-LLM_PROVIDER=agy
+# Optional: LLM Provider
+# - .NET 11 defaults to "gemini" (gemini-4-hydrogen -> gemini-3.8-flash -> agy CLI fallback)
+# - Legacy Python defaults to "agy" (keep commented unless switching Python too)
+# LLM_PROVIDER=gemini
 GEMINI_API_KEY=your_gemini_api_key_here
 GEMINI_MODEL=gemini-4-hydrogen
 GEMINI_FALLBACK_MODELS=gemini-3.8-flash
+GEMINI_FALLBACK_TO_AGY=true
 ```
 
 ---

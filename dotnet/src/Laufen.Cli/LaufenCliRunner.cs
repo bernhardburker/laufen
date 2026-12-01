@@ -557,7 +557,7 @@ public static partial class LaufenCliRunner
         stdout.WriteLine("  --auto-event-ids <csv>    Comma-separated calendar event IDs managed as 'auto' ownership");
         stdout.WriteLine("  --locked-dates <csv>      Comma-separated YYYY-MM-DD dates marked as 'user_locked'");
         stdout.WriteLine("  --trigger <name>          Autopilot trigger: morning_sync|post_run|telegram_override|intraday_check");
-        stdout.WriteLine("  --provider <name>         LLM provider: stub|agy|gemini (coach-plan/narrate default: agy; simulate default: stub)");
+        stdout.WriteLine("  --provider <name>         LLM provider: stub|agy|gemini (default: gemini with agy fallback; simulate default: stub)");
         stdout.WriteLine("  --model <name>            Override LLM model name");
         stdout.WriteLine("  --message <text>          Optional athlete Telegram message for 'coach-plan' / 'telegram-override'");
         stdout.WriteLine("  --callback <data>         Inline button callback data for 'telegram-override' (e.g. accept:2026-12-01)");
@@ -994,9 +994,7 @@ public static partial class LaufenCliRunner
             stubJson = File.ReadAllText(parsed.StubResponsePath);
         }
 
-        var effectiveProvider = !string.IsNullOrWhiteSpace(parsed.Provider)
-            ? parsed.Provider
-            : (DotEnvLoader.ResolveSecret(layout, "LLM_PROVIDER") ?? "agy");
+        var effectiveProvider = LlmClientFactory.ResolveEffectiveProvider(parsed.Provider, layout);
         ILlmClient llmClient;
         try
         {
@@ -1105,9 +1103,7 @@ public static partial class LaufenCliRunner
             currentBlockFocus: existingCompass?.CurrentBlockFocus,
             forceManual: parsed.Force);
 
-        var effectiveProvider = !string.IsNullOrWhiteSpace(parsed.Provider)
-            ? parsed.Provider
-            : (DotEnvLoader.ResolveSecret(layout, "LLM_PROVIDER") ?? "agy");
+        var effectiveProvider = LlmClientFactory.ResolveEffectiveProvider(parsed.Provider, layout);
 
         if (!gate.ShouldNarrate)
         {
@@ -2225,9 +2221,7 @@ public static partial class LaufenCliRunner
             stubJson = File.ReadAllText(parsed.StubResponsePath);
         }
 
-        var effectiveProvider = !string.IsNullOrWhiteSpace(parsed.Provider)
-            ? parsed.Provider
-            : (DotEnvLoader.ResolveSecret(layout, "LLM_PROVIDER") ?? "agy");
+        var effectiveProvider = LlmClientFactory.ResolveEffectiveProvider(parsed.Provider, layout);
         ILlmClient llmClient;
         try
         {
@@ -2317,9 +2311,7 @@ public static partial class LaufenCliRunner
             stubJson = File.ReadAllText(parsed.StubResponsePath);
         }
 
-        var effectiveProvider = !string.IsNullOrWhiteSpace(parsed.Provider)
-            ? parsed.Provider
-            : (DotEnvLoader.ResolveSecret(layout, "LLM_PROVIDER") ?? "agy");
+        var effectiveProvider = LlmClientFactory.ResolveEffectiveProvider(parsed.Provider, layout);
         ILlmClient plannerLlm;
         ILlmClient narratorLlm;
         try
@@ -2475,7 +2467,7 @@ public static partial class LaufenCliRunner
         stdout.WriteLine($"Hysteresis: shouldReplan={cycleResult.Hysteresis.ShouldReplan} ({cycleResult.Hysteresis.ReasonCode})");
         if (cycleResult.PlanningOutcome is not null)
         {
-            stdout.WriteLine($"Planner: success={cycleResult.PlanningOutcome.Success}, health={cycleResult.UpdatedCompass?.HealthState ?? "-"}");
+            stdout.WriteLine($"Planner: success={cycleResult.PlanningOutcome.Success}, model={cycleResult.PlanningOutcome.TraceEntry.Model ?? "-"}, health={cycleResult.UpdatedCompass?.HealthState ?? "-"}");
         }
         if (cycleResult.CalendarSyncPlan is not null)
         {

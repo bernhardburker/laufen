@@ -31,9 +31,7 @@ public static partial class LaufenCliRunner
             }
         }
 
-        var effectiveProvider = !string.IsNullOrWhiteSpace(parsed.Provider)
-            ? parsed.Provider
-            : (DotEnvLoader.ResolveSecret(layout, "LLM_PROVIDER") ?? "agy");
+        var effectiveProvider = LlmClientFactory.ResolveEffectiveProvider(parsed.Provider, layout);
         string? stubJson = null;
         if (!string.IsNullOrWhiteSpace(parsed.StubResponsePath))
         {
