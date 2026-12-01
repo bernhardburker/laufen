@@ -15,6 +15,9 @@ on:
     paths:
       - 'src/visualization/**'
       - 'templates/**'
+      - 'dotnet/src/Laufen.Domain/Dashboard*.cs'
+      - 'dotnet/src/Laufen.Cli/DashboardCliCommand.cs'
+      - 'dotnet/src/Laufen.Infrastructure/AutopilotStateStore.cs'
       - '.github/workflows/deploy-pages.yml'
 
 permissions:
@@ -77,6 +80,28 @@ jobs:
           ./run review --all || true
           mkdir -p dist
           ./run dashboard --all
+
+      - name: Set .NET install directory
+        run: echo "DOTNET_INSTALL_DIR=$HOME/.dotnet" >> "$GITHUB_ENV"
+
+      - name: Setup .NET 11 SDK
+        uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: dotnet/global.json
+
+      - name: Generate .NET Shadow Dashboards under dist/dotnet/
+        run: |
+          rm -rf dist-dotnet
+          dotnet run --project dotnet/src/Laufen.Cli/Laufen.Cli.csproj -c Release -- dashboard --all --state-dir "$HOME/dockerContainer/laufen-dotnet/shadow" || echo "::warning ::.NET dashboard generation reported a warning"
+          mkdir -p dist/dotnet
+          if [ -d "dist-dotnet" ]; then
+            cp -rf dist-dotnet/* dist/dotnet/ 2>/dev/null || true
+          fi
+          if [ ! -f "dist/dotnet/index.html" ] && [ -f "$HOME/dockerContainer/laufen-dotnet/shadow/berni/index.html" ]; then
+            mkdir -p dist/dotnet/berni
+            cp -f "$HOME/dockerContainer/laufen-dotnet/shadow/berni/index.html" dist/dotnet/index.html
+            cp -f "$HOME/dockerContainer/laufen-dotnet/shadow/berni/index.html" dist/dotnet/berni/index.html
+          fi
 
       - name: Synchronize generated dashboards to local Burkerserver directory
         if: success()

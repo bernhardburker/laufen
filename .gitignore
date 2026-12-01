@@ -56,6 +56,7 @@ athletes/*/streams/
 *.swp
 
 # .NET
+dist-dotnet/
 dotnet/**/bin/
 dotnet/**/obj/
 dotnet/**/TestResults/

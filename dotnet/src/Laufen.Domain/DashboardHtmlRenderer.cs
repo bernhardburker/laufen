@@ -38,6 +38,15 @@ public static partial class DashboardHtmlRenderer
     [GeneratedRegex(@"\b\d{1,2}:\d{2}(?:\s*-\s*\d{1,2}:\d{2})?\s*(?:/km|min/km)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex PaceTokenRegex();
 
+    [GeneratedRegex(@"`([^`]+)`", RegexOptions.CultureInvariant)]
+    private static partial Regex InlineCodeRegex();
+
+    [GeneratedRegex(@"\*\*([^*]+)\*\*", RegexOptions.CultureInvariant)]
+    private static partial Regex BoldMarkdownRegex();
+
+    [GeneratedRegex(@"(?<!\*)\*([^*]+)\*(?!\*)", RegexOptions.CultureInvariant)]
+    private static partial Regex ItalicMarkdownRegex();
+
     public static string Render(DashboardSnapshot snapshot)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
@@ -50,7 +59,11 @@ public static partial class DashboardHtmlRenderer
         sb.AppendLine("<html lang=\"de\">");
         sb.AppendLine("<head>");
         sb.AppendLine("  <meta charset=\"UTF-8\">");
-        sb.AppendLine("  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">");
+        sb.AppendLine("  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0, viewport-fit=cover\">");
+        sb.AppendLine("  <meta name=\"apple-mobile-web-app-capable\" content=\"yes\">");
+        sb.AppendLine("  <meta name=\"apple-mobile-web-app-status-bar-style\" content=\"black-translucent\">");
+        sb.AppendLine("  <meta name=\"apple-mobile-web-app-title\" content=\"Lauf-Dashboard (.NET)\">");
+        sb.AppendLine("  <meta name=\"theme-color\" content=\"#0b0f19\">");
         sb.Append("  <title>").Append(Enc(title)).AppendLine("</title>");
         AppendStyles(sb);
         sb.AppendLine("</head>");
@@ -98,6 +111,18 @@ public static partial class DashboardHtmlRenderer
                 body { background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; line-height: 1.5; padding: 24px; overflow-x: clip; }
                 .container { max-width: 1260px; margin: 0 auto; display: flex; flex-direction: column; gap: 22px; }
                 header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
+                .header-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+                .dashboard-switcher { background: #0f172a; border: 1px solid var(--border); border-radius: 999px; padding: 3px; display: inline-flex; gap: 2px; }
+                .switch-item { padding: 4px 11px; border-radius: 999px; font-size: 0.78rem; font-weight: 600; text-decoration: none; color: var(--muted); transition: all 0.15s ease; }
+                .switch-item:hover { color: var(--text); }
+                .switch-item.active { background: rgba(56,189,248,0.18); color: var(--cyan); border: 1px solid rgba(56,189,248,0.35); }
+                .narrative-body { color: var(--muted); display: flex; flex-direction: column; gap: 8px; font-size: 0.94rem; }
+                .narrative-body h3 { font-size: 0.96rem; font-weight: 600; color: var(--cyan); margin: 8px 0 2px; }
+                .narrative-body p { margin: 0; }
+                .narrative-body ul { margin: 0 0 4px 18px; display: flex; flex-direction: column; gap: 4px; }
+                .narrative-body li { margin: 0; }
+                .narrative-body strong { color: var(--text); font-weight: 600; }
+                .narrative-body code { background: #0f172a; color: var(--cyan); border: 1px solid var(--border); border-radius: 4px; padding: 1px 5px; font-size: 0.85em; }
                 h1 { font-size: 1.7rem; font-weight: 700; color: var(--text); }
                 h2 { font-size: 1.12rem; font-weight: 600; margin-bottom: 10px; color: var(--text); }
                 h3 { font-size: 0.96rem; font-weight: 600; margin-bottom: 8px; color: var(--cyan); }
@@ -174,7 +199,12 @@ public static partial class DashboardHtmlRenderer
             .Append(" | Erstellt: ").Append(Enc(snapshot.GeneratedAtUtc.ToString("yyyy-MM-dd HH:mm 'UTC'", CultureInfo.InvariantCulture)))
             .AppendLine("</p>");
         sb.AppendLine("    </div>");
-        sb.AppendLine("    <div>");
+        sb.AppendLine("    <div class=\"header-actions\">");
+        sb.AppendLine("      <nav class=\"dashboard-switcher\" aria-label=\"Dashboard-Version\">");
+        sb.Append("        <a class=\"switch-item\" id=\"switch-to-python\" href=\"../\" data-dashboard-slug=\"")
+            .Append(Enc(snapshot.DashboardSlug)).AppendLine("\">Python (Live)</a>");
+        sb.AppendLine("        <span class=\"switch-item active\" aria-current=\"page\">.NET (Shadow)</span>");
+        sb.AppendLine("      </nav>");
         sb.Append("      <span class=\"badge ").Append(healthClass).Append("\">Status: ").Append(Enc(healthState)).AppendLine("</span>");
         sb.AppendLine("    </div>");
         sb.AppendLine("  </header>");
@@ -398,7 +428,7 @@ public static partial class DashboardHtmlRenderer
             var sevClass = MapSeverityClass(nar.StatusSeverity);
             sb.Append("    <p style=\"margin-bottom:8px;\"><span class=\"badge ").Append(sevClass).Append("\">")
                 .Append(Enc(nar.StatusBadge)).Append("</span> <strong>").Append(Enc(nar.StatusTitle)).AppendLine("</strong></p>");
-            sb.Append("    <p style=\"white-space:pre-line;color:var(--muted);\">").Append(Enc(nar.CommentaryMarkdown)).AppendLine("</p>");
+            sb.Append("    <div class=\"narrative-body\">").Append(RenderSafeMarkdown(nar.CommentaryMarkdown)).AppendLine("</div>");
 
             if (nar.Insights.Count > 0)
             {
@@ -1370,6 +1400,20 @@ public static partial class DashboardHtmlRenderer
                     });
                   });
 
+                  var switchToPython = document.getElementById('switch-to-python');
+                  if (switchToPython) {
+                    if (window.location.protocol === 'file:') {
+                      switchToPython.setAttribute('href', '../index.html');
+                    } else {
+                      var segs = window.location.pathname.replace(/\/index\.html$/, '').split('/').filter(Boolean);
+                      var idx = segs.lastIndexOf('dotnet');
+                      if (idx !== -1) {
+                        var combined = segs.slice(0, idx).concat(segs.slice(idx + 1));
+                        switchToPython.setAttribute('href', combined.length > 0 ? '/' + combined.join('/') + '/' : '/');
+                      }
+                    }
+                  }
+
                   renderAll();
                 })();
               </script>
@@ -1418,6 +1462,112 @@ public static partial class DashboardHtmlRenderer
         return hrs > 0
             ? string.Create(CultureInfo.InvariantCulture, $"{hrs}h {mins:D2}m")
             : string.Create(CultureInfo.InvariantCulture, $"{mins}m");
+    }
+
+    private static string RenderSafeMarkdown(string? markdown)
+    {
+        if (string.IsNullOrWhiteSpace(markdown))
+        {
+            return string.Empty;
+        }
+
+        var normalized = markdown.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+        var lines = normalized.Split('\n');
+        var sb = new StringBuilder(normalized.Length + 64);
+        var paragraphLines = new List<string>();
+        var inList = false;
+
+        void FlushParagraph()
+        {
+            if (paragraphLines.Count == 0)
+            {
+                return;
+            }
+
+            sb.Append("<p>");
+            for (var i = 0; i < paragraphLines.Count; i++)
+            {
+                if (i > 0)
+                {
+                    sb.Append("<br>");
+                }
+
+                sb.Append(FormatInlineMarkdown(paragraphLines[i]));
+            }
+            sb.Append("</p>");
+            paragraphLines.Clear();
+        }
+
+        void CloseList()
+        {
+            if (!inList)
+            {
+                return;
+            }
+
+            sb.Append("</ul>");
+            inList = false;
+        }
+
+        foreach (var rawLine in lines)
+        {
+            var trimmed = rawLine.Trim();
+            if (trimmed.Length == 0)
+            {
+                FlushParagraph();
+                CloseList();
+                continue;
+            }
+
+            if (trimmed.StartsWith('#'))
+            {
+                var hashCount = 0;
+                while (hashCount < trimmed.Length && trimmed[hashCount] == '#')
+                {
+                    hashCount++;
+                }
+
+                if (hashCount is >= 1 and <= 4 && hashCount < trimmed.Length && trimmed[hashCount] == ' ')
+                {
+                    FlushParagraph();
+                    CloseList();
+                    var headingText = trimmed[(hashCount + 1)..].Trim();
+                    sb.Append("<h3>").Append(FormatInlineMarkdown(headingText)).Append("</h3>");
+                    continue;
+                }
+            }
+
+            var trimmedStart = rawLine.TrimStart();
+            if (trimmedStart.StartsWith("- ", StringComparison.Ordinal) || trimmedStart.StartsWith("* ", StringComparison.Ordinal))
+            {
+                FlushParagraph();
+                if (!inList)
+                {
+                    sb.Append("<ul>");
+                    inList = true;
+                }
+
+                var itemText = trimmedStart[2..].Trim();
+                sb.Append("<li>").Append(FormatInlineMarkdown(itemText)).Append("</li>");
+                continue;
+            }
+
+            CloseList();
+            paragraphLines.Add(trimmed);
+        }
+
+        FlushParagraph();
+        CloseList();
+        return sb.ToString();
+    }
+
+    private static string FormatInlineMarkdown(string raw)
+    {
+        var escaped = Enc(raw);
+        escaped = InlineCodeRegex().Replace(escaped, "<code>$1</code>");
+        escaped = BoldMarkdownRegex().Replace(escaped, "<strong>$1</strong>");
+        escaped = ItalicMarkdownRegex().Replace(escaped, "<em>$1</em>");
+        return escaped;
     }
 
     private static string Enc(string value) => WebUtility.HtmlEncode(value);

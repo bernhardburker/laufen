@@ -24,10 +24,25 @@ public static partial class LaufenCliRunner
         foreach (var slug in slugs)
         {
             var data = AthleteDataRepository.LoadAthleteData(layout, registry, slug);
-            var compass = AutopilotStateStore.LoadBlockCompass(layout, slug);
-            var narrative = AutopilotStateStore.LoadNarrativeSummary(layout, slug);
-            var traces = AutopilotStateStore.LoadDecisionTraces(layout, slug, limit: 10);
-            var dotnetReviews = AutopilotStateStore.LoadDotNetRunReviews(layout, slug);
+            var resolvedStateDir = ResolveStateDirectory(parsed.StateDir, slug, parsed.AllAthletes);
+            var compass = (resolvedStateDir is not null
+                ? AutopilotStateStore.LoadBlockCompassFromDirectory(resolvedStateDir)
+                : null) ?? AutopilotStateStore.LoadBlockCompass(layout, slug);
+            var narrative = (resolvedStateDir is not null
+                ? AutopilotStateStore.LoadNarrativeSummaryFromDirectory(resolvedStateDir)
+                : null) ?? AutopilotStateStore.LoadNarrativeSummary(layout, slug);
+            var stateTraces = resolvedStateDir is not null
+                ? AutopilotStateStore.LoadDecisionTracesFromDirectory(resolvedStateDir, limit: 10)
+                : [];
+            var traces = stateTraces.Count > 0
+                ? stateTraces
+                : AutopilotStateStore.LoadDecisionTraces(layout, slug, limit: 10);
+            var stateReviews = resolvedStateDir is not null
+                ? AutopilotStateStore.LoadDotNetRunReviewsFromDirectory(resolvedStateDir)
+                : new Dictionary<string, RunReviewRecord>(StringComparer.Ordinal);
+            var dotnetReviews = stateReviews.Count > 0
+                ? stateReviews
+                : AutopilotStateStore.LoadDotNetRunReviews(layout, slug);
             var mergedLocks = ResolveMergedLockedDates(layout, slug, data, parsed.LockedDates);
 
             var effectiveReviews = dotnetReviews.Count > 0 ? dotnetReviews : data.RunReviews;
@@ -97,5 +112,37 @@ public static partial class LaufenCliRunner
 
         _ = stderr;
         return 0;
+    }
+
+    private static string? ResolveStateDirectory(string? stateDir, string slug, bool allAthletes)
+    {
+        if (string.IsNullOrWhiteSpace(stateDir))
+        {
+            return null;
+        }
+
+        var full = Path.GetFullPath(stateDir);
+        if (allAthletes)
+        {
+            return Path.Combine(full, slug);
+        }
+
+        string[] directArtifactNames =
+        [
+            "block_compass.json",
+            "narrative_summary_dotnet.json",
+            "decision_trace_dotnet.jsonl",
+            "run_reviews_dotnet.json"
+        ];
+        foreach (var name in directArtifactNames)
+        {
+            if (File.Exists(Path.Combine(full, name)))
+            {
+                return full;
+            }
+        }
+
+        var slugDir = Path.Combine(full, slug);
+        return Directory.Exists(slugDir) ? slugDir : full;
     }
 }

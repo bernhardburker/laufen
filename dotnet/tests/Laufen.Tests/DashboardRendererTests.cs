@@ -281,4 +281,126 @@ public class DashboardRendererTests
             Assert.That(dn.ProjectedLoad, Is.EqualTo(py.GetProperty("projected_load").GetDouble()).Within(0.5));
         }
     }
+
+    [Test]
+    public void DashboardRendersSafeMarkdownSwitcherAndLoadsStateDirViaCli()
+    {
+        var layout = WorkspaceLayout.DiscoverFrom(AppContext.BaseDirectory);
+        var registry = AthleteDataRepository.LoadRegistry(layout);
+        var berni = AthleteDataRepository.LoadAthleteData(layout, registry, "berni");
+        var refDate = new DateOnly(2026, 12, 1);
+
+        var compass = new BlockCompassSnapshot
+        {
+            UpdatedAt = refDate,
+            CurrentBlockFocus = "SickHold recovery block",
+            BaseMilestone = "Wait for RHR stabilization",
+            QualityMilestone = "Paused during SickHold",
+            ObservedAthletePatterns = ["Needs extra recovery"],
+            LastDecisionSummary = "Entered SickHold due to severe RHR spike.",
+            HealthState = "SickHold",
+            AutoEventIds = []
+        };
+
+        var narrative = new NarrativeReport
+        {
+            ReferenceDate = refDate,
+            TriggerReason = "health_state_shift",
+            StatusTitle = "SickHold aktiviert: Erholung hat Vorrang",
+            StatusBadge = "SickHold",
+            StatusSeverity = "warning",
+            CommentaryMarkdown = string.Join(
+                "\n",
+                "### Aktueller Status",
+                "System im **SickHold** bei *ruhiger* Belastung und `CTL 13.9`.",
+                "",
+                "- Ruhetag empfohlen <script>alert(1)</script>",
+                "- Kein Tempo <img src=x onerror=alert(1)>"),
+            Insights =
+            [
+                new NarrativeInsight
+                {
+                    Title = "Ruhepuls-Warnung",
+                    Severity = "warning",
+                    Badge = "RHR +5.1 bpm",
+                    Text = "RHR stieg deutlich an."
+                }
+            ],
+            ScheduleHighlights = ["Ruhetag"]
+        };
+
+        var snapshot = DashboardSnapshotBuilder.Build(
+            "berni",
+            berni.RegistryEntry.DashboardSlug,
+            berni.Profile,
+            berni.Activities,
+            berni.WellnessRecords,
+            berni.RunReviews,
+            berni.CalendarEvents,
+            refDate,
+            currentCompass: compass,
+            latestNarrative: narrative);
+
+        var renderedHtml = DashboardHtmlRenderer.Render(snapshot);
+        Assert.That(renderedHtml, Does.Contain("id=\"switch-to-python\""));
+        Assert.That(renderedHtml, Does.Contain("class=\"dashboard-switcher\""));
+        Assert.That(renderedHtml, Does.Contain("Python (Live)"));
+        Assert.That(renderedHtml, Does.Contain(".NET (Shadow)"));
+        Assert.That(renderedHtml, Does.Contain("<h3>Aktueller Status</h3>"));
+        Assert.That(renderedHtml, Does.Contain("<strong>SickHold</strong>"));
+        Assert.That(renderedHtml, Does.Contain("<em>ruhiger</em>"));
+        Assert.That(renderedHtml, Does.Contain("<code>CTL 13.9</code>"));
+        Assert.That(renderedHtml, Does.Contain("<ul><li>Ruhetag empfohlen &lt;script&gt;alert(1)&lt;/script&gt;</li>"));
+        Assert.That(renderedHtml, Does.Not.Contain("<script>alert(1)</script>"));
+        Assert.That(renderedHtml, Does.Not.Contain("<img src=x"));
+
+        var tempStateDir = Path.Combine(Path.GetTempPath(), $"laufen-state-{Guid.NewGuid():N}");
+        var tempHtml = Path.Combine(Path.GetTempPath(), $"laufen-dash-state-{Guid.NewGuid():N}.html");
+        try
+        {
+            Directory.CreateDirectory(tempStateDir);
+            File.WriteAllText(
+                Path.Combine(tempStateDir, "block_compass.json"),
+                JsonSerializer.Serialize(compass));
+            File.WriteAllText(
+                Path.Combine(tempStateDir, "narrative_summary_dotnet.json"),
+                JsonSerializer.Serialize(narrative));
+
+            using var outWriter = new StringWriter();
+            using var errWriter = new StringWriter();
+            var exitCode = LaufenCliRunner.Run(
+                [
+                    "dashboard",
+                    "--athlete", "berni",
+                    "--ref-date", "2026-12-01",
+                    "--state-dir", tempStateDir,
+                    "--output", tempHtml
+                ],
+                outWriter,
+                errWriter,
+                AppContext.BaseDirectory);
+
+            Assert.That(exitCode, Is.EqualTo(0), errWriter.ToString());
+            Assert.That(File.Exists(tempHtml), Is.True);
+            var cliHtml = File.ReadAllText(tempHtml);
+            Assert.That(cliHtml, Does.Contain("Status: SickHold"));
+            Assert.That(cliHtml, Does.Contain("sev-danger"));
+            Assert.That(cliHtml, Does.Contain("Entered SickHold due to severe RHR spike."));
+            Assert.That(cliHtml, Does.Contain("<h3>Aktueller Status</h3>"));
+            Assert.That(cliHtml, Does.Contain("<strong>SickHold</strong>"));
+            Assert.That(cliHtml, Does.Contain("Ruhepuls-Warnung"));
+            Assert.That(cliHtml, Does.Contain("id=\"switch-to-python\""));
+        }
+        finally
+        {
+            if (File.Exists(tempHtml))
+            {
+                File.Delete(tempHtml);
+            }
+            if (Directory.Exists(tempStateDir))
+            {
+                Directory.Delete(tempStateDir, recursive: true);
+            }
+        }
+    }
 }

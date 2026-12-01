@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -82,6 +83,7 @@ class DashboardGeneratorDriver:
         template_path: Path | None = None,
         input_path: Path | None = None,
         extra_args: List[str] | None = None,
+        extra_env: Dict[str, str] | None = None,
     ) -> None:
         target_template = template_path if template_path is not None else self.template_file
         target_input = input_path if input_path is not None else self.input_file
@@ -99,9 +101,14 @@ class DashboardGeneratorDriver:
         if extra_args:
             cmd.extend(extra_args)
 
+        run_env = os.environ.copy()
+        if extra_env:
+            run_env.update(extra_env)
+
         self.process_result = subprocess.run(
             cmd,
             cwd=self.workspace_root,
+            env=run_env,
             capture_output=True,
             text=True,
         )
@@ -387,6 +394,20 @@ class DashboardGeneratorDriver:
         content = self.output_file.read_text(encoding="utf-8")
         assert 'id="tableRatingFilter"' in content
 
+    def run_generator_with_dashboard_slug(self, slug: str) -> None:
+        self.configured_dashboard_slug = slug
+        self.run_generator(extra_env={"ATHLETE_DASHBOARD_SLUG": slug})
+
+    def assert_html_contains_dotnet_switcher(self) -> None:
+        content = self.output_file.read_text(encoding="utf-8")
+        assert "dashboard-switcher" in content
+        assert 'id="switchToDotnet"' in content
+        assert "Python (Live)" in content
+        assert ".NET (Shadow)" in content
+        assert "{{ DASHBOARD_SLUG }}" not in content
+        assert "{{DASHBOARD_SLUG}}" not in content
+        assert f'data-dashboard-slug="{self.configured_dashboard_slug}"' in content
+
 
 
 # 3. Fixture injecting the Driver
@@ -596,6 +617,16 @@ def then_coach_memory_collapsible_filters_pagination(driver: DashboardGeneratorD
 @then("the activities table includes a review rating filter")
 def then_activities_table_has_rating_filter(driver: DashboardGeneratorDriver):
     driver.assert_activities_table_has_rating_filter()
+
+
+@when("the dashboard generator is executed with a configured dashboard slug")
+def when_generator_executed_with_dashboard_slug(driver: DashboardGeneratorDriver):
+    driver.run_generator_with_dashboard_slug("berni-test-415ebf")
+
+
+@then("the output HTML contains the Python to .NET dashboard switcher with the configured slug")
+def then_html_contains_dotnet_switcher(driver: DashboardGeneratorDriver):
+    driver.assert_html_contains_dotnet_switcher()
 
 
 

@@ -1,6 +1,7 @@
 name: .NET 11 Daily Shadow Run
 
 permissions:
+  actions: write
   contents: read
 
 on:
@@ -98,12 +99,15 @@ jobs:
         run: |
           set -euo pipefail
           "$CLI_BIN" review --athlete "$ATHLETE" --limit 5 --workspace "$TMP_WS"
+          if [ -f "$TMP_WS/athletes/$ATHLETE/run_reviews_dotnet.json" ]; then
+            cp -f "$TMP_WS/athletes/$ATHLETE/run_reviews_dotnet.json" "$SHADOW_DIR/run_reviews_dotnet.json"
+          fi
           EXTRA_ARGS=()
           if [ "$FORCE_REPLAN" = "true" ]; then
             EXTRA_ARGS+=(--force-replan)
           fi
           "$CLI_BIN" autopilot-run --athlete "$ATHLETE" --provider "$PROVIDER" --dry-run --workspace "$TMP_WS" --output-dir "$SHADOW_DIR" "${EXTRA_ARGS[@]}"
-          "$CLI_BIN" dashboard --athlete "$ATHLETE" --workspace "$TMP_WS" --output "$SHADOW_DIR/index.html"
+          "$CLI_BIN" dashboard --athlete "$ATHLETE" --workspace "$TMP_WS" --state-dir "$SHADOW_DIR" --output "$SHADOW_DIR/index.html"
 
       - name: Generate Python Live vs .NET Shadow Comparison Log
         if: always() && env.SHADOW_DIR != ''
@@ -192,3 +196,12 @@ jobs:
           if [ -n "${TMP_WS:-}" ] && [ -d "$TMP_WS" ]; then
             rm -rf "$TMP_WS"
           fi
+
+      - name: Trigger GitHub Pages deployment
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ATHLETE: ${{ inputs.athlete || 'berni' }}
+        run: |
+          gh workflow run deploy-pages.yml \
+            -f athlete="$ATHLETE" || echo "::warning ::Failed to trigger deploy-pages.yml"

@@ -143,6 +143,35 @@
       transform: scale(0.96);
     }
 
+    .dashboard-switcher {
+      background: #0f172a;
+      border: 1px solid var(--card-border);
+      border-radius: 9999px;
+      padding: 3px;
+      display: inline-flex;
+      gap: 2px;
+    }
+
+    .switch-item {
+      padding: 4px 11px;
+      border-radius: 9999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      text-decoration: none;
+      color: var(--text-muted);
+      transition: all 0.15s ease;
+    }
+
+    .switch-item:hover {
+      color: var(--text-main);
+    }
+
+    .switch-item.active {
+      background: rgba(56, 189, 248, 0.18);
+      color: var(--cyan);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+    }
+
     .btn-reload.loading {
       opacity: 0.8;
       cursor: wait;
@@ -1676,6 +1705,10 @@
         <p>Trainingsvolumen, Grundlagenausdauer (Zone 2), Leistungsentwicklung &amp; Prognosen</p>
       </div>
       <div class="header-meta">
+        <nav class="dashboard-switcher" aria-label="Dashboard-Version">
+          <span class="switch-item active" aria-current="page">Python (Live)</span>
+          <a class="switch-item" id="switchToDotnet" href="dotnet/" data-dashboard-slug="{{ DASHBOARD_SLUG }}">.NET (Shadow)</a>
+        </nav>
         <div class="badge">
           <span class="badge-dot"></span>
           <span>Zuletzt synchronisiert: {{ GENERATION_DATE }}</span>
@@ -3511,6 +3544,22 @@
           }
         }
       });
+
+      const switchEl = document.getElementById('switchToDotnet');
+      if (switchEl) {
+        const slug = (switchEl.getAttribute('data-dashboard-slug') || '').trim();
+        if (window.location.protocol === 'file:') {
+          switchEl.setAttribute('href', 'dotnet/index.html');
+        } else {
+          const segs = window.location.pathname.replace(/\/index\.html$/, '').split('/').filter(Boolean);
+          if (slug && segs.length > 0 && segs[segs.length - 1] === slug) {
+            const prefix = segs.slice(0, -1);
+            switchEl.setAttribute('href', '/' + prefix.concat(['dotnet', slug]).join('/') + '/');
+          } else {
+            switchEl.setAttribute('href', '/' + segs.concat(['dotnet']).join('/') + '/');
+          }
+        }
+      }
     })();
   </script>
 

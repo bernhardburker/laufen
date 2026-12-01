@@ -90,36 +90,7 @@ public static class AutopilotStateStore
         ArgumentException.ThrowIfNullOrWhiteSpace(slug);
 
         var path = Path.Combine(layout.AthletesDirectory, slug, "decision_trace_dotnet.jsonl");
-        if (!File.Exists(path))
-        {
-            return [];
-        }
-
-        var entries = new List<AutopilotDecisionTraceEntry>();
-        foreach (var line in File.ReadLines(path, Encoding.UTF8))
-        {
-            if (string.IsNullOrWhiteSpace(line))
-            {
-                continue;
-            }
-
-            var parsed = StrictJsonLoader.Deserialize<AutopilotDecisionTraceEntry>(line);
-            if (!string.IsNullOrWhiteSpace(triggerFilter)
-                && !string.Equals(parsed.Trigger, triggerFilter.Trim(), StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            entries.Add(parsed);
-        }
-
-        IEnumerable<AutopilotDecisionTraceEntry> ordered = entries.OrderByDescending(e => e.Timestamp);
-        if (limit is > 0)
-        {
-            ordered = ordered.Take(limit.Value);
-        }
-
-        return ordered.ToList();
+        return LoadDecisionTracesFromPath(path, limit, triggerFilter);
     }
 
     public static void SaveNarrativeArtifacts(WorkspaceLayout layout, string slug, NarrativeReport report)
@@ -201,8 +172,94 @@ public static class AutopilotStateStore
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
 
+        if (!Directory.Exists(directory))
+        {
+            return null;
+        }
+
         var path = Path.Combine(directory, "block_compass.json");
         return File.Exists(path) ? StrictJsonLoader.LoadFromFile<BlockCompassSnapshot>(path) : null;
+    }
+
+    public static NarrativeReport? LoadNarrativeSummaryFromDirectory(string directory)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
+
+        if (!Directory.Exists(directory))
+        {
+            return null;
+        }
+
+        var path = Path.Combine(directory, "narrative_summary_dotnet.json");
+        return File.Exists(path) ? StrictJsonLoader.LoadFromFile<NarrativeReport>(path) : null;
+    }
+
+    public static IReadOnlyList<AutopilotDecisionTraceEntry> LoadDecisionTracesFromDirectory(
+        string directory,
+        int? limit = null,
+        string? triggerFilter = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
+
+        if (!Directory.Exists(directory))
+        {
+            return [];
+        }
+
+        var path = Path.Combine(directory, "decision_trace_dotnet.jsonl");
+        return LoadDecisionTracesFromPath(path, limit, triggerFilter);
+    }
+
+    public static IReadOnlyDictionary<string, RunReviewRecord> LoadDotNetRunReviewsFromDirectory(string directory)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
+
+        if (!Directory.Exists(directory))
+        {
+            return new Dictionary<string, RunReviewRecord>(StringComparer.Ordinal);
+        }
+
+        var path = Path.Combine(directory, "run_reviews_dotnet.json");
+        return File.Exists(path)
+            ? StrictJsonLoader.LoadFromFile<Dictionary<string, RunReviewRecord>>(path)
+            : new Dictionary<string, RunReviewRecord>(StringComparer.Ordinal);
+    }
+
+    private static List<AutopilotDecisionTraceEntry> LoadDecisionTracesFromPath(
+        string path,
+        int? limit,
+        string? triggerFilter)
+    {
+        if (!File.Exists(path))
+        {
+            return [];
+        }
+
+        var entries = new List<AutopilotDecisionTraceEntry>();
+        foreach (var line in File.ReadLines(path, Encoding.UTF8))
+        {
+            if (string.IsNullOrWhiteSpace(line))
+            {
+                continue;
+            }
+
+            var parsed = StrictJsonLoader.Deserialize<AutopilotDecisionTraceEntry>(line);
+            if (!string.IsNullOrWhiteSpace(triggerFilter)
+                && !string.Equals(parsed.Trigger, triggerFilter.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            entries.Add(parsed);
+        }
+
+        IEnumerable<AutopilotDecisionTraceEntry> ordered = entries.OrderByDescending(e => e.Timestamp);
+        if (limit is > 0)
+        {
+            ordered = ordered.Take(limit.Value);
+        }
+
+        return ordered.ToList();
     }
 
     public static AutopilotDecisionTraceEntry? LoadLatestDecisionTraceFromDirectory(string directory)

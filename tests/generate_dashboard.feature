@@ -106,4 +106,11 @@ Feature: Generate visual HTML dashboard from running activities
     And the Coach Memory section is collapsible with filters and pagination
     And the activities table includes a review rating filter
 
+  Scenario: Dashboard includes version switcher to .NET shadow view
+    Given an activities dataset with multiple running activities
+    And the standard dashboard template is available
+    When the dashboard generator is executed with a configured dashboard slug
+    Then the process exits with code 0
+    And the output HTML contains the Python to .NET dashboard switcher with the configured slug
+
 

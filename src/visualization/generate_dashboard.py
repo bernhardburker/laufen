@@ -767,6 +767,7 @@ def generate_dashboard(
         processed_runs.append(metrics)
 
     generation_date = datetime.now(timezone.utc).strftime("%d.%m.%Y %H:%M UTC")
+    dashboard_slug = html.escape(os.getenv("ATHLETE_DASHBOARD_SLUG", "").strip())
 
     strava_placeholders = [
         a
@@ -790,6 +791,7 @@ def generate_dashboard(
             )
         context = {
             "DASHBOARD_TITLE": title,
+            "DASHBOARD_SLUG": dashboard_slug,
             "GENERATION_DATE": generation_date,
             "DATA_SOURCE_INFO_HTML": empty_datasource_html,
             "TOTAL_DISTANCE_KM": "0.0",
@@ -978,6 +980,7 @@ def generate_dashboard(
 
         context = {
             "DASHBOARD_TITLE": title,
+            "DASHBOARD_SLUG": dashboard_slug,
             "COACH_HISTORY_HTML": build_coach_history_html(coach_history),
             "GENERATION_DATE": generation_date,
             "DATA_SOURCE_INFO_HTML": datasource_info_html,

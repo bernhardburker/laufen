@@ -547,6 +547,7 @@ public static partial class LaufenCliRunner
         stdout.WriteLine("  --scenario <name|all>     Simulation scenario for 'simulate' (default: all)");
         stdout.WriteLine("  --output-dir <path>       Override isolated artifact output directory for 'simulate', 'sync-data', 'sync-profile', and 'autopilot-run'");
         stdout.WriteLine("  --output <path>           Override output HTML path for 'dashboard'");
+        stdout.WriteLine("  --state-dir <path>        Override isolated .NET state/shadow directory for 'dashboard'");
         stdout.WriteLine("  --once                    Run a single daemon tick and exit");
         stdout.WriteLine("  --poll-interval <sec>     Daemon Telegram/scheduler loop sleep seconds (default: 5)");
         stdout.WriteLine("  --activity-poll-minutes <N> Interval in minutes for post-run activity polling (default: 10)");
@@ -606,6 +607,7 @@ public static partial class LaufenCliRunner
         string? noteText = null;
         bool push = false;
         string? outputPath = null;
+        string? stateDir = null;
         bool once = false;
         int pollIntervalSeconds = 5;
         int activityPollMinutes = 10;
@@ -823,6 +825,13 @@ public static partial class LaufenCliRunner
                         return false;
                     }
                     break;
+                case "--state-dir":
+                    if (!TryReadValue(args, ref i, arg, out stateDir, out error))
+                    {
+                        parsed = default!;
+                        return false;
+                    }
+                    break;
                 case "--once":
                     once = true;
                     break;
@@ -927,7 +936,8 @@ public static partial class LaufenCliRunner
             pollIntervalSeconds,
             activityPollMinutes,
             traceTriggerFilter ?? explicitTrigger,
-            markdown);
+            markdown,
+            stateDir);
         return true;
     }
 
@@ -2503,5 +2513,6 @@ public static partial class LaufenCliRunner
         int PollIntervalSeconds,
         int ActivityPollMinutes,
         string? TraceTriggerFilter,
-        bool Markdown);
+        bool Markdown,
+        string? StateDir);
 }
