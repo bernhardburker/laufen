@@ -267,6 +267,9 @@ public class CliRunnerTests
         Assert.That(exitCode, Is.EqualTo(0), stderr.ToString());
         var text = stdout.ToString();
         Assert.That(text, Does.Contain("=== Intelligence Dossier:"));
+        Assert.That(text, Does.Contain("Profile Hints: goal='5k_10k_speed_and_aerobic_efficiency' | focus='stabilize_60m_z2_and_varied_quality' | weekday=35-55m | weekend=50-90m"));
+        Assert.That(text, Does.Contain("Schedule/Pace Hints: preferredDays=[tuesday, thursday, sunday] | allowConsecutive=true | qualityPaces=[intervals_1k=05:00 - 05:20, tempo_run=05:45 - 06:00]"));
+        Assert.That(text, Does.Not.Contain("06:30 - 07:00"));
         Assert.That(text, Does.Contain("Base Progression Chain"));
         Assert.That(text, Does.Contain("Quality Progression Chain"));
         Assert.That(text, Does.Contain("Data Quality Notes"));

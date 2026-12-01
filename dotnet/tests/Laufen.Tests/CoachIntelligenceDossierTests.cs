@@ -412,4 +412,82 @@ public class CoachIntelligenceDossierTests
         Assert.That(athlete.Goals.Process?.TimeBudgetMinutes?.Weekend![1], Is.EqualTo(90));
         Assert.That(athlete.Goals.Process?.Constraints, Does.Contain("no_hills"));
     }
+
+    [Test]
+    public void BuildDossierExposesQualityOnlyPaceTargetsAndProfilePreferences()
+    {
+        var layout = ResolveRepositoryLayout();
+        var registry = AthleteDataRepository.LoadRegistry(layout);
+        var data = AthleteDataRepository.LoadAthleteData(layout, registry, "berni");
+        var refDate = new DateOnly(2026, 11, 25);
+
+        var dossier = CoachIntelligenceDossierBuilder.Build(
+            data.Profile,
+            data.Activities,
+            data.WellnessRecords,
+            data.RunReviews,
+            data.CalendarEvents,
+            refDate);
+
+        Assert.That(dossier.Athlete.AllowConsecutiveRunDays, Is.True);
+        Assert.That(dossier.Athlete.PreferredRunDays, Is.EquivalentTo(["tuesday", "thursday", "sunday"]));
+        Assert.That(dossier.Athlete.QualityPaceTargetsMinPerKm, Is.Not.Null);
+        Assert.That(dossier.Athlete.QualityPaceTargetsMinPerKm!.ContainsKey("tempo_run"), Is.True);
+        Assert.That(dossier.Athlete.QualityPaceTargetsMinPerKm.ContainsKey("intervals_1k"), Is.True);
+        Assert.That(dossier.Athlete.QualityPaceTargetsMinPerKm.ContainsKey("easy_run"), Is.False);
+        Assert.That(dossier.Athlete.QualityPaceTargetsMinPerKm.ContainsKey("long_run"), Is.False);
+    }
+
+    [Test]
+    public void GetRequiredCleanBaseRunsForBreakEscalatesInjuryBreakAndIgnoresPreBreakComplaints()
+    {
+        var breakStart = new DateOnly(2026, 11, 12);
+        var breakEnd = new DateOnly(2026, 11, 22);
+
+        BreakReentryContext MakeBreak(int durationDays, IReadOnlyList<DatedContextClue> clues) => new()
+        {
+            LongestGapDaysLast28Days = durationDays,
+            HasRecentExtendedBreak = durationDays >= 7,
+            RecentBreakStartDate = breakStart,
+            RecentBreakEndDate = breakEnd,
+            RecentBreakDurationDays = durationDays,
+            RunsCompletedSinceRecentBreak = 1,
+            CleanBaseRunsSinceRecentBreak = 1,
+            RecentContextClues = clues
+        };
+
+        Assert.That(CoachIntelligenceDossierBuilder.GetRequiredCleanBaseRunsForBreak(MakeBreak(10, [])), Is.EqualTo(1));
+
+        var preBreakComplaint = new DatedContextClue
+        {
+            Date = new DateOnly(2026, 10, 30),
+            Source = "run_note",
+            Summary = "Wadenkrampf",
+            ContainsComplaint = true,
+            ContainsIllness = false
+        };
+        Assert.That(CoachIntelligenceDossierBuilder.GetRequiredCleanBaseRunsForBreak(MakeBreak(10, [preBreakComplaint])), Is.EqualTo(1));
+
+        var breakComplaint = new DatedContextClue
+        {
+            Date = new DateOnly(2026, 11, 22),
+            Source = "activity_title",
+            Summary = "Wiedereinstieg Easy Run (Rücken)",
+            ContainsComplaint = true,
+            ContainsIllness = false
+        };
+        Assert.That(CoachIntelligenceDossierBuilder.GetRequiredCleanBaseRunsForBreak(MakeBreak(10, [breakComplaint])), Is.EqualTo(2));
+
+        var breakIllness = new DatedContextClue
+        {
+            Date = new DateOnly(2026, 11, 20),
+            Source = "run_note",
+            Summary = "Erkältung",
+            ContainsComplaint = false,
+            ContainsIllness = true
+        };
+        Assert.That(CoachIntelligenceDossierBuilder.GetRequiredCleanBaseRunsForBreak(MakeBreak(10, [breakIllness])), Is.EqualTo(2));
+
+        Assert.That(CoachIntelligenceDossierBuilder.GetRequiredCleanBaseRunsForBreak(MakeBreak(14, [])), Is.EqualTo(2));
+    }
 }

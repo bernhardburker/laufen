@@ -80,10 +80,12 @@ public sealed class SimulationStubLlmClient : ILlmClient
         var prevHealthState = compassEl.HasValue ? GetString(compassEl.Value, "health_state") : null;
         var compassUpdatedAt = compassEl.HasValue ? TryGetDate(compassEl.Value, "updated_at") : null;
 
-        var hasIllnessClue = HasIllnessClue(breakEl)
-            || (compassEl.HasValue && (GetString(compassEl.Value, "current_block_focus")?.Contains("post-illness", StringComparison.OrdinalIgnoreCase) ?? false));
-        var isPostSickHoldReentry = string.Equals(prevHealthState, "SickHold", StringComparison.Ordinal) || hasIllnessClue;
-        var requiredBreakRuns = hasExtendedBreak ? (breakDurationDays >= 14 ? 2 : 1) : 0;
+        var hasBreakHealthClue = HasBreakHealthClue(breakEl);
+        var hasIllnessFocus = compassEl.HasValue && (GetString(compassEl.Value, "current_block_focus")?.Contains("post-illness", StringComparison.OrdinalIgnoreCase) ?? false);
+        var isPostSickHoldReentry = string.Equals(prevHealthState, "SickHold", StringComparison.Ordinal) || hasBreakHealthClue || hasIllnessFocus;
+        var requiredBreakRuns = hasExtendedBreak
+            ? (breakDurationDays >= 14 || hasBreakHealthClue ? 2 : 1)
+            : 0;
         var requiredCompassRuns = hasExtendedBreak && !isPostSickHoldReentry ? requiredBreakRuns : 2;
 
         var cleanRunsSinceCompass = compassUpdatedAt.HasValue
@@ -764,16 +766,24 @@ public sealed class SimulationStubLlmClient : ILlmClient
             : null;
     }
 
-    private static bool HasIllnessClue(JsonElement? breakEl)
+    private static bool HasBreakHealthClue(JsonElement? breakEl)
     {
         if (!breakEl.HasValue || !TryGetProp(breakEl.Value, "RecentContextClues", out var cluesEl) || cluesEl.ValueKind != JsonValueKind.Array)
         {
             return false;
         }
 
+        var breakStart = TryGetDate(breakEl.Value, "RecentBreakStartDate");
         foreach (var clue in cluesEl.EnumerateArray())
         {
-            if (GetBool(clue, "ContainsIllness") == true)
+            var isHealthClue = GetBool(clue, "ContainsComplaint") == true || GetBool(clue, "ContainsIllness") == true;
+            if (!isHealthClue)
+            {
+                continue;
+            }
+
+            var clueDate = TryGetDate(clue, "Date");
+            if (!breakStart.HasValue || !clueDate.HasValue || clueDate.Value >= breakStart.Value)
             {
                 return true;
             }

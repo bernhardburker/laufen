@@ -18,6 +18,7 @@ public sealed record AthleteDossierSummary
     public AthleteGoalsProfile? Goals { get; init; }
     public AthleteTimeBudgets? TimeBudgets { get; init; }
     public IReadOnlyList<string>? PreferredRunDays { get; init; }
+    public IReadOnlyDictionary<string, string>? QualityPaceTargetsMinPerKm { get; init; }
 }
 
 public sealed record RollingStimulusLedger
@@ -345,9 +346,43 @@ public static class CoachIntelligenceDossierBuilder
             ProfileRestingHr = profile.HeartRate.RestingHr,
             Goals = profile.Goals,
             TimeBudgets = profile.TimeBudgets,
-            PreferredRunDays = profile.PreferredRunDays
+            PreferredRunDays = profile.PreferredRunDays,
+            QualityPaceTargetsMinPerKm = FilterQualityPaceTargets(profile.PaceTargetsMinPerKm)
         };
     }
+
+    private static Dictionary<string, string>? FilterQualityPaceTargets(
+        IReadOnlyDictionary<string, string>? paceTargets)
+    {
+        if (paceTargets is null || paceTargets.Count == 0)
+        {
+            return null;
+        }
+
+        var filtered = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var kvp in paceTargets)
+        {
+            if (string.IsNullOrWhiteSpace(kvp.Key)
+                || string.IsNullOrWhiteSpace(kvp.Value)
+                || IsAerobicPaceTargetKey(kvp.Key))
+            {
+                continue;
+            }
+
+            filtered[kvp.Key] = kvp.Value;
+        }
+
+        return filtered.Count > 0 ? filtered : null;
+    }
+
+    private static bool IsAerobicPaceTargetKey(string key) =>
+        key.Contains("easy", StringComparison.OrdinalIgnoreCase)
+        || key.Contains("long", StringComparison.OrdinalIgnoreCase)
+        || key.Contains("recovery", StringComparison.OrdinalIgnoreCase)
+        || key.Contains("base", StringComparison.OrdinalIgnoreCase)
+        || key.Contains("aerobic", StringComparison.OrdinalIgnoreCase)
+        || key.Contains("z1", StringComparison.OrdinalIgnoreCase)
+        || key.Contains("z2", StringComparison.OrdinalIgnoreCase);
 
     private static Dictionary<long, CalendarEventEntry> BuildCalendarLookup(IReadOnlyList<CalendarEventEntry>? calendarEvents)
     {
@@ -754,6 +789,19 @@ public static class CoachIntelligenceDossierBuilder
         };
     }
 
+    public static bool HasBreakHealthClue(BreakReentryContext breakCtx)
+    {
+        ArgumentNullException.ThrowIfNull(breakCtx);
+        if (!breakCtx.HasRecentExtendedBreak)
+        {
+            return false;
+        }
+
+        return breakCtx.RecentContextClues.Any(c =>
+            (c.ContainsComplaint || c.ContainsIllness)
+            && (!breakCtx.RecentBreakStartDate.HasValue || c.Date >= breakCtx.RecentBreakStartDate.Value));
+    }
+
     public static int GetRequiredCleanBaseRunsForBreak(BreakReentryContext breakCtx)
     {
         ArgumentNullException.ThrowIfNull(breakCtx);
@@ -762,7 +810,12 @@ public static class CoachIntelligenceDossierBuilder
             return 0;
         }
 
-        return breakCtx.RecentBreakDurationDays is >= LongBreakMinDays ? 2 : 1;
+        if (breakCtx.RecentBreakDurationDays is >= LongBreakMinDays || HasBreakHealthClue(breakCtx))
+        {
+            return 2;
+        }
+
+        return 1;
     }
 
     private static List<BaseSessionSummary> BuildBaseChain(List<ProjectedRun> runsDesc, DateOnly refDate)

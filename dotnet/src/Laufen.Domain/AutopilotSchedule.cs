@@ -554,13 +554,13 @@ public static class AutopilotScheduleGatekeeper
         List<WorkoutValidationError> errors)
     {
         var breakCtx = dossier.StimulusProgression.BreakReentry;
-        var hasIllnessClue = breakCtx.RecentContextClues.Any(c => c.ContainsIllness);
+        var hasHealthBreakClue = CoachIntelligenceDossierBuilder.HasBreakHealthClue(breakCtx);
         var requiredBreakRuns = CoachIntelligenceDossierBuilder.GetRequiredCleanBaseRunsForBreak(breakCtx);
         var breakRequiresRampUp = breakCtx.HasRecentExtendedBreak && breakCtx.CleanBaseRunsSinceRecentBreak < requiredBreakRuns;
         var cleanRunsSinceCompass = dossier.CurrentCompass is not null
             ? CountCleanBaseRunsSince(dossier, dossier.CurrentCompass.UpdatedAt)
             : 0;
-        var requiredCompassRuns = breakCtx.HasRecentExtendedBreak && !hasIllnessClue && dossier.CurrentCompass?.HealthState is "ReEntry"
+        var requiredCompassRuns = breakCtx.HasRecentExtendedBreak && !hasHealthBreakClue && dossier.CurrentCompass?.HealthState is "ReEntry"
             ? requiredBreakRuns
             : 2;
         var compassReentryRequiresRampUp = string.Equals(decision.HealthState, "ReEntry", StringComparison.Ordinal)

@@ -170,10 +170,21 @@ public class AutopilotCoachTests
         Assert.That(outcome.TraceEntry.Success, Is.True);
         Assert.That(outcome.TraceEntry.UpsertCount, Is.EqualTo(3));
 
+        var systemPrompt = stub.RecordedRequests[0].SystemPrompt;
+        Assert.That(systemPrompt, Does.Contain("PreferredRunDays"));
+        Assert.That(systemPrompt, Does.Contain("QualityPaceTargetsMinPerKm"));
+        Assert.That(systemPrompt, Does.Contain("injury/illness clues"));
+
         var userPrompt = stub.RecordedRequests[0].UserPrompt;
         Assert.That(userPrompt, Does.Contain("160591207"));
         Assert.That(userPrompt, Does.Contain("143,152,160,169,192"));
         Assert.That(userPrompt, Does.Contain("Wellness data is stale"));
+        Assert.That(userPrompt, Does.Contain("QualityPaceTargetsMinPerKm"));
+        Assert.That(userPrompt, Does.Contain("intervals_1k"));
+        Assert.That(userPrompt, Does.Contain("tempo_run"));
+        Assert.That(userPrompt, Does.Contain("PreferredRunDays"));
+        Assert.That(userPrompt, Does.Not.Contain("06:30 - 07:00"));
+        Assert.That(userPrompt, Does.Not.Contain("06:40 - 07:15"));
     }
 
     private static BlockCompassSnapshot SickHoldCompass() => new()

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import copy
 import json
 import os
 import sys
@@ -116,27 +117,18 @@ def build_athlete_config(
             "z5_anaerobic": {"zone": 5, "name": "Anaerobic", "min": int(lthr * 1.05) + 1, "max": max_hr},
         }
 
-    # Retain existing pace targets if present, otherwise set standard defaults
-    pace_targets = {
+    # Retain existing pace targets and all custom coaching/personalization keys
+    default_pace_targets = {
         "easy_run": "06:30 - 07:00",
         "long_run": "06:40 - 07:15",
         "tempo_run": "05:45 - 06:00",
         "intervals_1k": "05:00 - 05:20",
     }
-    classification = None
-    display_name = None
-    training_mode = None
-    target_runs_per_week = None
-    weekly_slots = None
-    if existing_config and "athlete" in existing_config:
-        existing_pace = existing_config["athlete"].get("pace_targets_min_per_km")
-        if existing_pace:
-            pace_targets = existing_pace
-        classification = existing_config["athlete"].get("classification")
-        display_name = existing_config["athlete"].get("display_name")
-        training_mode = existing_config["athlete"].get("training_mode")
-        target_runs_per_week = existing_config["athlete"].get("target_runs_per_week")
-        weekly_slots = existing_config["athlete"].get("weekly_slots")
+    existing_athlete: Dict[str, Any] = {}
+    if isinstance(existing_config, dict) and isinstance(existing_config.get("athlete"), dict):
+        existing_athlete = copy.deepcopy(existing_config["athlete"])
+
+    pace_targets = existing_athlete.get("pace_targets_min_per_km") or default_pace_targets
 
     athlete_dict: Dict[str, Any] = {
         "id": str(athlete_id),
@@ -151,18 +143,40 @@ def build_athlete_config(
         },
         "pace_targets_min_per_km": pace_targets,
     }
-    if classification:
-        athlete_dict["classification"] = classification
-    if display_name:
-        athlete_dict["display_name"] = display_name
-    if training_mode:
-        athlete_dict["training_mode"] = training_mode
-    if target_runs_per_week:
-        athlete_dict["target_runs_per_week"] = target_runs_per_week
-    if weekly_slots:
-        athlete_dict["weekly_slots"] = weekly_slots
+    for key, value in existing_athlete.items():
+        if key not in athlete_dict:
+            athlete_dict[key] = value
 
     return {"athlete": athlete_dict}
+
+
+def merge_static_profile_config(
+    repo_config: Dict[str, Any],
+    target_config: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Merge static repository athlete config while preserving live HR calibration."""
+    if not isinstance(repo_config, dict) or not isinstance(repo_config.get("athlete"), dict):
+        raise ValueError("Repository athlete config must be a dictionary containing an 'athlete' object.")
+
+    merged = copy.deepcopy(repo_config["athlete"])
+    if isinstance(target_config, dict) and isinstance(target_config.get("athlete"), dict):
+        target_athlete = target_config["athlete"]
+        if isinstance(target_athlete.get("id"), str) and target_athlete["id"].strip():
+            merged["id"] = target_athlete["id"]
+        if isinstance(target_athlete.get("name"), str) and target_athlete["name"].strip():
+            merged["name"] = target_athlete["name"]
+        if isinstance(target_athlete.get("heart_rate"), dict) and target_athlete["heart_rate"]:
+            merged["heart_rate"] = copy.deepcopy(target_athlete["heart_rate"])
+
+    return {"athlete": merged}
+
+
+def _write_athlete_config(output_path: Path, athlete_config: Dict[str, Any]) -> None:
+    """Persist athlete configuration JSON cleanly with UTF-8 encoding."""
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(output_path, "w", encoding="utf-8") as f:
+        json.dump(athlete_config, f, indent=2, ensure_ascii=False)
+        f.write("\n")
 
 
 def main() -> None:
@@ -191,6 +205,12 @@ def main() -> None:
         help="API Base URL (for testing or proxying)",
     )
     parser.add_argument(
+        "--merge-config",
+        type=Path,
+        default=None,
+        help="Merge static athlete config from a repository athlete.json into --output while preserving live HR calibration (offline)",
+    )
+    parser.add_argument(
         "--quiet",
         "-q",
         action="store_true",
@@ -198,6 +218,31 @@ def main() -> None:
     )
 
     args = parser.parse_args()
+
+    existing_config = None
+    if args.output.is_file():
+        try:
+            with open(args.output, "r", encoding="utf-8") as f:
+                existing_config = json.load(f)
+        except Exception:
+            pass
+
+    if args.merge_config is not None:
+        if not args.merge_config.is_file():
+            sys.exit(f"Error: Merge config file not found: {args.merge_config}")
+        try:
+            with open(args.merge_config, "r", encoding="utf-8") as f:
+                repo_config = json.load(f)
+            athlete_config = merge_static_profile_config(repo_config, target_config=existing_config)
+        except (OSError, json.JSONDecodeError, ValueError) as exc:
+            sys.exit(f"Error merging athlete config from {args.merge_config}: {exc}")
+
+        _write_athlete_config(args.output, athlete_config)
+
+        if not args.quiet:
+            ath = athlete_config["athlete"]
+            print(f"Successfully merged static athlete configuration for '{ath.get('name', 'Runner')}' into {args.output}")
+        return
 
     api_key = os.getenv("INTERVALS_API_KEY")
     if not api_key:
@@ -211,19 +256,9 @@ def main() -> None:
         api_base_url=args.api_base,
     )
 
-    existing_config = None
-    if args.output.is_file():
-        try:
-            with open(args.output, "r", encoding="utf-8") as f:
-                existing_config = json.load(f)
-        except Exception:
-            pass
-
     athlete_config = build_athlete_config(profile, existing_config=existing_config)
 
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    with open(args.output, "w", encoding="utf-8") as f:
-        json.dump(athlete_config, f, indent=2, ensure_ascii=False)
+    _write_athlete_config(args.output, athlete_config)
 
     if not args.quiet:
         ath = athlete_config["athlete"]

@@ -135,6 +135,7 @@ public static class AutopilotPromptBuilder
            - Session types "easy_run", "recovery_run", "long_run", AND ALL "warmup"/"cooldown" steps MUST ONLY use target modality "hr_zone" (<= Z2 HR; "recovery_run" steps must be Z1 HR only).
            - NEVER write or suggest any pace (like "06:45/km" or "7:00 min/km") in title, coaching_notes, or cue for aerobic/recovery runs.
            - Short intervals (work.duration_seconds < 120) MUST NOT use "hr_zone" (use "pace_range" or "rpe" instead due to cardiac lag).
+           - If athlete.QualityPaceTargetsMinPerKm is present, use those pace anchors ONLY for short intervals (< 120s) or quality pace_range steps — NEVER for easy_run, recovery_run, or long_run.
            - NEVER combine HR, Pace, and RPE properties inside one target object.
            - Total duration per workout must be between 900s (15m) and 9000s (150m). Every step duration must be >= 10s.
         2. 14-Day Self-Healing & Ownership Rules:
@@ -144,11 +145,12 @@ public static class AutopilotPromptBuilder
            - NEVER modify or delete "completed" events.
            - NEVER modify or delete "user_locked" events or user_locked_dates unless trigger == "telegram_override".
            - NEVER modify or delete events on reference_date when trigger == "intraday_check".
-           - If athlete.allow_consecutive_run_days is false, NEVER schedule back-to-back run days.
+           - If athlete.PreferredRunDays is present, use those weekdays as soft default anchors when scheduling open weeks, shifting freely when days are missed, swapped, or user_locked.
+           - If athlete.AllowConsecutiveRunDays is false, NEVER schedule back-to-back run days. Even when true, default to at least 1 rest day between sessions for <= 3 runs/week and NEVER schedule two quality or long-run sessions on consecutive days.
         3. Health & Re-Entry Rules:
            - Acute illness athlete messages ("krank", "erkältet", "fieber", "sick") or active readiness.medical_red_flags require health_state == "SickHold" (zero "upsert" operations allowed; use "delete" on all open "auto" workouts so calendar stays clean).
            - When exiting "SickHold", you MUST transition through health_state == "ReEntry" first (NEVER directly from "SickHold" to "Normal") until at least 2 clean non-compromised aerobic base runs are completed.
-           - During "ReEntry" (or whenever stimulus_progression.break_reentry.has_recent_extended_break is true): a 7-13 day non-illness break requires at least 1 clean aerobic base run before quality (and returns to "Normal" once completed); a >= 14 day break or post-SickHold ReEntry requires at least 2 cumulative clean aerobic sessions ("easy_run"/"long_run"/"recovery_run") BEFORE the first quality workout ("intervals", "fartlek", "tempo_run", "threshold_intervals", "micro_threshold", "progressive_threshold").
+           - During "ReEntry" (or whenever stimulus_progression.break_reentry.has_recent_extended_break is true): a 7-13 day non-illness/non-injury break (no complaint or illness clues tied to the break) requires at least 1 clean aerobic base run before quality (and returns to "Normal" once completed); a >= 14 day break, any break with injury/illness clues, or post-SickHold ReEntry requires at least 2 cumulative clean aerobic sessions ("easy_run"/"long_run"/"recovery_run") BEFORE the first quality workout ("intervals", "fartlek", "tempo_run", "threshold_intervals", "micro_threshold", "progressive_threshold").
            - If readiness.medical_red_flags is non-empty: health_state MUST be "SickHold" or "ReEntry" (never "Normal"), and DO NOT schedule quality workouts or "long_run" in Days 1-7.
         4. Progression & Data Hygiene:
            - Respect data_quality_notes (e.g., stale wellness or historical HR zone boundary shifts) and use Run-Walk cues on Z2 runs where helpful.

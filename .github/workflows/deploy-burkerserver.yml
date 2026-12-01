@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
     paths:
+      - 'athletes/*/athlete.json'
       - 'src/**'
       - 'tests/**'
       - 'deploy/**'
@@ -18,6 +19,7 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - 'athletes/*/athlete.json'
       - 'src/**'
       - 'tests/**'
       - 'deploy/**'
@@ -117,6 +119,15 @@ jobs:
           cd "$TARGET_DIR"
           chmod +x ./init.sh ./run
           ./init.sh
+
+          echo "🧩 Synchronisiere statische Athleten-Profile (Live-HR-Zonen bleiben erhalten)..."
+          for repo_cfg in "$GITHUB_WORKSPACE"/athletes/*/athlete.json; do
+            [ -f "$repo_cfg" ] || continue
+            slug="$(basename "$(dirname "$repo_cfg")")"
+            "$TARGET_DIR/.venv/bin/python" "$TARGET_DIR/src/integrations/sync_athlete.py" \
+              --merge-config "$repo_cfg" \
+              --output "$TARGET_DIR/athletes/$slug/athlete.json"
+          done
 
       - name: 📊 Dashboard für alle Athleten bauen
         run: |

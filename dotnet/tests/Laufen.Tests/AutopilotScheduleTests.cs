@@ -152,25 +152,26 @@ public class AutopilotScheduleTests
         Assert.That(dossier.Calendar.UpcomingEventsNext14Days, Has.Count.EqualTo(2));
         Assert.That(dossier.Calendar.UpcomingEventsNext14Days.All(e => e.Ownership == "auto"), Is.True);
 
-        // Plan A: On 2026-11-25 (10-day break 2026-11-12..2026-11-22 with 1 clean base run on 2026-11-22),
-        // quality is unlocked because 7-13 day non-illness breaks only require 1 clean base run.
-        var unlockedThreshold = new AutopilotPlanDecision
+        // Plan A: On 2026-11-25 (10-day back-injury break 2026-11-12..2026-11-22 with "Rücken" clue and only 1 clean base run),
+        // immediate threshold must be rejected because complaint/illness clues escalate 7-13d breaks to 2 clean base runs.
+        var prematureBackInjuryThreshold = new AutopilotPlanDecision
         {
             Trigger = "morning_sync",
             ReferenceDate = refDate,
             HorizonDays = 14,
-            HealthState = "Normal",
+            HealthState = "ReEntry",
             Operations =
             [
                 new() { Date = refDate, Operation = "delete", EventId = 160252764 },
                 new() { Date = refDate, Operation = "upsert", Workout = Threshold4x5() }
             ],
             Rationale = DefaultRationale(),
-            UpdatedCompass = DefaultCompass(refDate, "Normal")
+            UpdatedCompass = DefaultCompass(refDate)
         };
 
-        var unlockedResult = AutopilotScheduleGatekeeper.Validate(unlockedThreshold, dossier);
-        Assert.That(unlockedResult.IsValid, Is.True, string.Join("; ", unlockedResult.Errors.Select(e => e.Message)));
+        var injuryBlockedResult = AutopilotScheduleGatekeeper.Validate(prematureBackInjuryThreshold, dossier);
+        Assert.That(injuryBlockedResult.IsValid, Is.False);
+        Assert.That(injuryBlockedResult.Errors.Select(e => e.Code), Does.Contain("reentry_requires_base_before_quality"));
 
         // Plan A2: Before the comeback base run (2026-11-21, 9-day ongoing break, CleanBaseRunsSinceRecentBreak == 0),
         // immediate threshold fails re-entry ramp-up.
@@ -229,6 +230,86 @@ public class AutopilotScheduleTests
         Assert.That(reconciled.BanisterProjection, Is.Not.Null);
         Assert.That(reconciled.BanisterProjection!.TotalProjectedLoad, Is.GreaterThan(200.0));
         Assert.That(reconciled.CompiledUpserts[0].CompiledWorkout, Is.Not.Null);
+    }
+
+    [Test]
+    public void GatekeeperUnlocksQualityAfterOneCleanBaseRunForCleanSevenToThirteenDayBreak()
+    {
+        var layout = ResolveRepositoryLayout();
+        var berniProfile = StrictJsonLoader.LoadAthleteProfile(layout, "berni").Athlete;
+        var refDate = new DateOnly(2026, 11, 25);
+
+        List<IntervalsActivityEntry> activities =
+        [
+            new()
+            {
+                Id = "pre-break-cramp",
+                IcuAthleteId = berniProfile.Id,
+                Source = "GARMIN_CONNECT",
+                Type = "Run",
+                Name = "Easy Run",
+                Description = "Wadenkrämpfe nach km 4",
+                StartDateLocal = new DateTime(2026, 10, 30, 8, 0, 0),
+                Distance = 5000.0,
+                MovingTime = 2100,
+                AverageHeartrate = 148,
+                IcuHrZoneTimes = [500, 1600, 0, 0, 0]
+            },
+            new()
+            {
+                Id = "pre-break-clean",
+                IcuAthleteId = berniProfile.Id,
+                Source = "GARMIN_CONNECT",
+                Type = "Run",
+                Name = "Easy Run",
+                StartDateLocal = new DateTime(2026, 11, 12, 8, 0, 0),
+                Distance = 6000.0,
+                MovingTime = 2700,
+                AverageHeartrate = 146,
+                IcuHrZoneTimes = [600, 2100, 0, 0, 0]
+            },
+            new()
+            {
+                Id = "comeback-clean",
+                IcuAthleteId = berniProfile.Id,
+                Source = "GARMIN_CONNECT",
+                Type = "Run",
+                Name = "Easy Run",
+                StartDateLocal = new DateTime(2026, 11, 22, 9, 0, 0),
+                Distance = 5500.0,
+                MovingTime = 2400,
+                AverageHeartrate = 147,
+                IcuHrZoneTimes = [500, 1900, 0, 0, 0]
+            }
+        ];
+
+        var dossier = CoachIntelligenceDossierBuilder.Build(
+            berniProfile,
+            activities,
+            [],
+            null,
+            [],
+            refDate,
+            refDate);
+
+        Assert.That(dossier.StimulusProgression.BreakReentry.HasRecentExtendedBreak, Is.True);
+        Assert.That(dossier.StimulusProgression.BreakReentry.RecentBreakDurationDays, Is.EqualTo(10));
+        Assert.That(dossier.StimulusProgression.BreakReentry.CleanBaseRunsSinceRecentBreak, Is.EqualTo(1));
+        Assert.That(CoachIntelligenceDossierBuilder.GetRequiredCleanBaseRunsForBreak(dossier.StimulusProgression.BreakReentry), Is.EqualTo(1));
+
+        var unlockedDecision = new AutopilotPlanDecision
+        {
+            Trigger = "morning_sync",
+            ReferenceDate = refDate,
+            HorizonDays = 14,
+            HealthState = "Normal",
+            Operations = [new() { Date = refDate, Operation = "upsert", Workout = Threshold4x5() }],
+            Rationale = DefaultRationale(),
+            UpdatedCompass = DefaultCompass(refDate, "Normal") with { AutoEventIds = [] }
+        };
+
+        var result = AutopilotScheduleGatekeeper.Validate(unlockedDecision, dossier);
+        Assert.That(result.IsValid, Is.True, string.Join("; ", result.Errors.Select(e => e.Message)));
     }
 
     [Test]

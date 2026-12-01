@@ -62,6 +62,12 @@
     "classification": "Hobbyläufer (Basisaufbau)",
     "training_mode": "flexi_hybrid",
     "target_runs_per_week": 3,
+    "allow_consecutive_run_days": true,
+    "preferred_run_days": [
+      "tuesday",
+      "thursday",
+      "sunday"
+    ],
     "goals": {
       "strategy": "5k_10k_speed_and_aerobic_efficiency",
       "primary_distances_km": [

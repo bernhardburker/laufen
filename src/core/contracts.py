@@ -195,6 +195,10 @@ class AthleteBodyContract(TypedDict, total=False):
     training_model_name: str
     target_runs_per_week: int
     allow_consecutive_run_days: bool
+    preferred_run_days: List[str]
+    pace_targets_min_per_km: Dict[str, str]
+    goals: Dict[str, Any]
+    time_budgets: Dict[str, Any]
     weekly_slots: List[WeeklySlotContract]
     heart_rate: AthleteHeartRateContract
 
@@ -399,6 +403,19 @@ def validate_athlete_profile(profile: Any) -> Tuple[bool, List[str]]:
                 for k in ("slot", "name", "role", "allowed_days"):
                     if k not in slot:
                         errors.append(f"Slot [{idx}] missing key '{k}'.")
+
+    allow_consecutive = athlete.get("allow_consecutive_run_days")
+    if allow_consecutive is not None and not isinstance(allow_consecutive, bool):
+        errors.append("'athlete.allow_consecutive_run_days' must be a boolean.")
+
+    preferred_days = athlete.get("preferred_run_days")
+    if preferred_days is not None and not isinstance(preferred_days, list):
+        errors.append("'athlete.preferred_run_days' must be a list.")
+
+    for dict_key in ("goals", "time_budgets"):
+        val = athlete.get(dict_key)
+        if val is not None and not isinstance(val, dict):
+            errors.append(f"'athlete.{dict_key}' must be a dictionary.")
 
     return len(errors) == 0, errors
 

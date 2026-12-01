@@ -378,17 +378,35 @@ public static partial class LaufenCliRunner
 
         if (a.Goals is not null || a.TimeBudgets is not null)
         {
-            var goalLabel = a.Goals?.PrimaryGoal ?? a.Goals?.Strategy ?? "-";
-            var focusLabel = a.Goals?.CurrentFocus ?? a.Goals?.Mesocycle?.Focus ?? "-";
-            var wdMin = a.TimeBudgets?.TypicalWeekdayMinMinutes
-                ?? (a.Goals?.Process?.TimeBudgetMinutes?.Weekday is { Count: >= 2 } wd ? wd[0] : (int?)null);
-            var wdMax = a.TimeBudgets?.TypicalWeekdayMaxMinutes
-                ?? (a.Goals?.Process?.TimeBudgetMinutes?.Weekday is { Count: >= 2 } wd2 ? wd2[1] : (int?)null);
-            var weMin = a.TimeBudgets?.TypicalWeekendMinMinutes
-                ?? (a.Goals?.Process?.TimeBudgetMinutes?.Weekend is { Count: >= 2 } we ? we[0] : (int?)null);
-            var weMax = a.TimeBudgets?.TypicalWeekendMaxMinutes
-                ?? (a.Goals?.Process?.TimeBudgetMinutes?.Weekend is { Count: >= 2 } we2 ? we2[1] : (int?)null);
-            stdout.WriteLine($"Profile Hints: goal='{goalLabel}' | focus='{focusLabel}' | weekday={FormatRange(wdMin, wdMax)}m | weekend={FormatRange(weMin, weMax)}m");
+            var goalText = a.Goals?.PrimaryGoal ?? a.Goals?.Strategy ?? a.Goals?.LongTerm?.Summary ?? "-";
+            var focusText = a.Goals?.CurrentFocus ?? a.Goals?.Mesocycle?.Focus ?? a.Goals?.Mesocycle?.Summary ?? "-";
+            var weekdayMin = a.TimeBudgets?.TypicalWeekdayMinMinutes
+                ?? (a.Goals?.Process?.TimeBudgetMinutes?.Weekday is { Count: >= 1 } wdMin ? wdMin[0] : (int?)null);
+            var weekdayMax = a.TimeBudgets?.TypicalWeekdayMaxMinutes
+                ?? (a.Goals?.Process?.TimeBudgetMinutes?.Weekday is { Count: >= 2 } wdMax ? wdMax[1] : (int?)null);
+            var weekendMin = a.TimeBudgets?.TypicalWeekendMinMinutes
+                ?? (a.Goals?.Process?.TimeBudgetMinutes?.Weekend is { Count: >= 1 } weMin ? weMin[0] : (int?)null);
+            var weekendMax = a.TimeBudgets?.TypicalWeekendMaxMinutes
+                ?? (a.Goals?.Process?.TimeBudgetMinutes?.Weekend is { Count: >= 2 } weMax ? weMax[1] : (int?)null);
+            stdout.WriteLine($"Profile Hints: goal='{goalText}' | focus='{focusText}' | weekday={FormatRange(weekdayMin, weekdayMax)}m | weekend={FormatRange(weekendMin, weekendMax)}m");
+        }
+
+        if (a.PreferredRunDays is { Count: > 0 }
+            || a.AllowConsecutiveRunDays.HasValue
+            || a.QualityPaceTargetsMinPerKm is { Count: > 0 })
+        {
+            var preferredDaysText = a.PreferredRunDays is { Count: > 0 }
+                ? string.Join(", ", a.PreferredRunDays)
+                : "-";
+            var allowConsecutiveText = a.AllowConsecutiveRunDays.HasValue
+                ? (a.AllowConsecutiveRunDays.Value ? "true" : "false")
+                : "-";
+            var qualityPacesText = a.QualityPaceTargetsMinPerKm is { Count: > 0 }
+                ? string.Join(", ", a.QualityPaceTargetsMinPerKm
+                    .OrderBy(kvp => kvp.Key, StringComparer.Ordinal)
+                    .Select(kvp => $"{kvp.Key}={kvp.Value}"))
+                : "-";
+            stdout.WriteLine($"Schedule/Pace Hints: preferredDays=[{preferredDaysText}] | allowConsecutive={allowConsecutiveText} | qualityPaces=[{qualityPacesText}]");
         }
 
         var loadStr = r.Ctl.HasValue && r.Atl.HasValue && r.Tsb.HasValue
