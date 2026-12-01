@@ -1,83 +1,108 @@
 # Development & Quality Guidelines
 
+## Runtime Policy: Active .NET 11 vs. Frozen Legacy Python
+- **Active Codebase — .NET 11 ([`dotnet/Laufen.sln`](dotnet/Laufen.sln))**: All new features, coaching enhancements, domain rules, CLI commands, and bug fixes **MUST** be implemented exclusively in C# / **.NET 11 (`net11.0`)** under `dotnet/`.
+- **Frozen Legacy Runtime — Python ([`src/`](src/) & [`tests/`](tests/))**: The Python implementation (`src/`, `tests/`, and Python-backed `./run` subcommands) is **frozen / legacy**. It continues running the legacy production deployment (`~/dockerContainer/laufen`) until the .NET shadow/staging cutover completes, after which it will be retired and removed.
+- **Change Boundary**: Do **not** add new features to Python. Modify Python files only when explicitly requested for critical production hotfixes, shared JSON contract/config compatibility (e.g., [`src/core/contracts.py`](src/core/contracts.py)), or documentation/drift-check maintenance.
+
 ## Language & Coding Conventions
-- **English Only for Code & Tests**: All source code, scripts, variable/function/class names, code comments, docstrings, git commit messages, Gherkin feature files, step definitions, test drivers, and technical documentation must be written in **English**, even if the chat conversation is conducted in German or another language.
+- **English Only for Code & Docs**: All source code (C# and legacy Python), scripts, identifiers, comments, XML docs/docstrings, git commit messages, tests, and technical documentation must be written in **English**, even when the chat conversation is in German or another language.
 - **No Absolute Filepaths in Repository Files**: Never use machine-specific absolute paths (`/home/...`, `/mnt/...`, or `file:///...`) inside repository Markdown files, configurations, or tests. Always use clean relative paths.
+- **.NET 11 Engineering Standards ([`dotnet/Directory.Build.props`](dotnet/Directory.Build.props))**:
+  - Target `net11.0` (`LangVersion=preview`, SDK pinned via [`dotnet/global.json`](dotnet/global.json)) with `Nullable=enable`, `TreatWarningsAsErrors=true`, `AnalysisLevel=latest-recommended`, and `EnforceCodeStyleInBuild=true`.
+  - Keep `Laufen.Domain` pure: no file/network I/O and no hidden system clock calls (`DateTime.Now`/`DateTime.Today`) — always inject explicit `DateOnly refDate` or `IDaemonClock`.
+  - Preserve strict JSON deserialization (`StrictJsonLoader`) and explicit `required` vs. nullable (`T?`) contract modeling rather than silent fallbacks.
 
 ## Agent Context Router & Authoritative Ground Truth
-Before implementing features, modifying pipelines, or evaluating domain questions, consult the authoritative specifications and compare user statements against these system invariants:
-- **[`docs/SYSTEM_SPEC.md`](docs/SYSTEM_SPEC.md)**: **Authoritative Domain & Architecture Spec.** Contains Coaching DNA (strict HR vs. Pace separation, Run-Walk biomechanics, de-dogmatized 80/20 macro compass, athlete-configurable periodization slots via `athlete.json`), physiological formulas (AEF, Banister CTL/ATL/TSB, Riegel exponent), 24-hour operational lifecycle, and SOLL vs. IST architecture. If a user instruction conflicts with an invariant in `docs/SYSTEM_SPEC.md`, explicitly point out the discrepancy before proceeding.
-- **[`src/core/contracts.py`](src/core/contracts.py)**: **Executable Data Contracts.** `TypedDict` definitions and runtime validators for `run_reviews.json` (`schema_version: 2`), `coach_history.json`, `athlete.json`, and planning markers.
-- **[`docs/ARCHITECTURE_REVIEW_AND_FINDINGS.md`](docs/ARCHITECTURE_REVIEW_AND_FINDINGS.md)**: **Active Bug Backlog & Refactoring Roadmap.** Tracks confirmed defects, test gaps, and agreed architectural transitions.
-- **[`tests/README.md`](tests/README.md)**: **BDD & Test Driver Architecture.** Reference examples for `pytest-bdd` and Driver classes.
+Before implementing features, modifying pipelines, or evaluating domain questions, consult the authoritative specifications and compare user statements against system invariants:
+- **[`docs/SYSTEM_SPEC.md`](docs/SYSTEM_SPEC.md)**: **Authoritative Domain & Coaching DNA Spec.** Coaching DNA (strict HR vs. Pace separation, Run-Walk biomechanics, de-dogmatized 80/20 macro compass, athlete-configurable periodization/goals in `athlete.json`), physiological formulas (AEF, Banister CTL/ATL/TSB, Riegel exponent), and operational invariants. Explicitly flag conflicts before proceeding.
+- **[`docs/DOTNET_AGENTIC_COACH_DESIGN.md`](docs/DOTNET_AGENTIC_COACH_DESIGN.md)**: **Authoritative .NET 11 Autopilot Architecture.** Target design for `RollingAutopilotCoach` (self-healing 14-day schedule, `auto` vs. `user_locked` ownership, Same-Day Intraday Freeze, `SickHold -> ReEntry -> Normal` state machine, anti-churn hysteresis), decoupled Role 2 `ProgressNarrator`, and v2 14-day `StageMilestones`.
+- **[`docs/DOTNET_MIGRATION_PLAN.md`](docs/DOTNET_MIGRATION_PLAN.md)**: **.NET 11 Migration Status & Discovered Weaknesses Log (`W-01`+).** Tracks completed migration slices, shadow/staging readiness, strict-typing schema findings, and iteration hygiene.
+- **[`dotnet/Laufen.sln`](dotnet/Laufen.sln)**: **Active .NET 11 Solution** (`Laufen.Domain`, `Laufen.Infrastructure`, `Laufen.Cli`, `Laufen.Tests`).
+- **[`docs/ARCHITECTURE_REVIEW_AND_FINDINGS.md`](docs/ARCHITECTURE_REVIEW_AND_FINDINGS.md)**: **Legacy Architecture Findings & Convergence Backlog.** Historical handoff defects addressed by the .NET 11 autopilot design.
+- **[`src/core/contracts.py`](src/core/contracts.py)**: **Legacy Python Executable Data Contracts.** Reference `TypedDict` validators used by legacy Python pipelines and `tests/documentation_integrity.feature` (authoritative active contracts live in `dotnet/src/Laufen.Domain/`).
+- **[`tests/README.md`](tests/README.md)**: **Legacy Python BDD & Test Driver Architecture** (`pytest-bdd` + Driver pattern for `tests/`).
 - **Ignore [`docs/archive/`](docs/archive/README.md)**: Historical plans and superseded specs in `docs/archive/` must not be used as current implementation references.
 
-## Testing Policy & Scope
-- **Scope**: Mandatory automated tests for all scripts, CLI tools, background automatisms, data pipelines, and platform integrations (Garmin, Intervals.icu, Strava).
-- **Existing Code**: Whenever existing automatisms or scripts are touched, modified, or refactored, corresponding tests must be added or updated.
-- **External API Isolation**: Standard automated tests (`./run test`) must never perform real HTTP requests to external APIs (Intervals.icu, Garmin, Strava). External dependencies must be mocked.
-- **Live E2E & Staging Sandbox**: Live interactions with external APIs for testing purposes are strictly restricted to designated test tenants (e.g. `berni-test`) to protect real training histories and preserve rate limits.
-- **Operational Exemption**:
-  - **No tests required for operational tasks**: Running existing scripts, fetching or evaluating training data, generating reports, scheduling workouts, or adjusting local configuration files.
-  - Tests are strictly tied to **code creation and code modifications**.
-
-## Architecture & BDD Pattern (Gherkin + Driver Pattern)
-- **Syntax**: Tests must be written in **Gherkin syntax** (`Given` / `When` / `Then`) inside `.feature` files.
-- **Framework**: `pytest-bdd` (with `pytest`).
-- **Strict Driver Pattern**:
-  - **Feature Files (`tests/*.feature`)**: Purely declarative business logic and user scenarios. No technical implementation details.
-  - **Step Definitions (`tests/test_*.py`)**: Thin glue code mapping Gherkin steps to Driver method calls. No raw `subprocess`, file system I/O, or direct HTTP/API calls inside steps.
-  - **Test Drivers**: Encapsulates execution mechanics (invoking CLI commands, process lifecycle, environment variables, mock servers, exit codes, output parsing, and assertions). Defined directly within the `test_*.py` file or shared via [`tests/drivers.py`](tests/drivers.py).
-
-## Directory Structure (Flat Layout)
+## Active .NET 11 Architecture (`dotnet/`)
 ```text
-tests/
-├── <name>.feature        # Declarative Gherkin scenarios
-├── test_<name>.py        # Step definitions + local Driver class
-├── drivers.py            # Optional: Shared Driver classes across multiple tests
-└── README.md             # Architecture documentation and implementation examples
+dotnet/
+├── Laufen.sln                           # Solution root
+├── global.json                          # Pinned .NET 11 SDK
+├── Directory.Build.props                # net11.0, Nullable, TreatWarningsAsErrors, analyzers
+├── src/
+│   ├── Laufen.Domain/                   # Pure domain contracts, physiology, dossier, AST/DSL, autopilot, narrator, dashboard HTML, milestones, audit
+│   ├── Laufen.Infrastructure/           # Strict JSON/workspace stores, Intervals.icu/Telegram/LLM HTTP clients, telemetry sync, daemon runner, soak harness
+│   └── Laufen.Cli/                      # Central .NET CLI runner (LaufenCliRunner.cs + partial command handlers)
+├── tests/
+│   └── Laufen.Tests/                    # Offline NUnit 4 test suite (contracts, differential parity, invariants, simulations, mocked HTTP/LLM, soak)
+└── deploy/
+    └── laufen-dotnet-daemon.service     # Shadow systemd daemon unit (~/dockerContainer/laufen-dotnet)
 ```
+- **Project Boundaries**:
+  - [`dotnet/src/Laufen.Domain/Laufen.Domain.csproj`](dotnet/src/Laufen.Domain/Laufen.Domain.csproj): Zero external package dependencies and no direct I/O; owns strict domain contracts, coaching guardrails, deterministic calculators, AST modality validation, and Intervals.icu DSL compilation.
+  - [`dotnet/src/Laufen.Infrastructure/Laufen.Infrastructure.csproj`](dotnet/src/Laufen.Infrastructure/Laufen.Infrastructure.csproj): References `Laufen.Domain`; owns filesystem state (`WorkspaceLayout`, `AthleteDataRepository`, `AutopilotStateStore`), HTTP clients (`IntervalsIcuClient`, `TelegramBotClient`, `LlmClients` with `agy` default and optional `gemini` fallback), `TelemetrySyncService`, `AutopilotDaemonRunner`, and `StagingSoakHarness`.
+  - [`dotnet/src/Laufen.Cli/Laufen.Cli.csproj`](dotnet/src/Laufen.Cli/Laufen.Cli.csproj): Thin executable entrypoint wiring CLI arguments to domain/infrastructure services.
+  - [`dotnet/tests/Laufen.Tests/Laufen.Tests.csproj`](dotnet/tests/Laufen.Tests/Laufen.Tests.csproj): NUnit 4 test project referencing `Domain`, `Infrastructure`, and `Cli`.
 
-## Environment, Python & Executable Paths
-- **Initialization**: Run `./init.sh` to inspect the system and export paths to `.paths.env` and `.paths.json`.
-- **Python & Pytest Executables**:
-  - Direct execution: `.venv/bin/python` and `.venv/bin/pytest`
-  - Shell activation: `source .paths.env` (prepends `.venv/bin` to `$PATH`)
-  - Exported variables in `.paths.env`: `$PYTHON_EXEC`, `$PYTEST_EXEC`, `$PIP_EXEC`, `$WORKSPACE_ROOT`, `$VIRTUAL_ENV`
-  - Machine-readable paths: `.paths.json`
-- **Never invoke bare `python` or `pytest`** without sourcing `.paths.env` or using `.venv/bin/` because system `$PATH` does not include `.venv/bin` by default.
+## Testing Policy & Scope
+- **Scope**: Mandatory automated tests for all `.NET` domain modules, infrastructure integrations, CLI commands, and background workers — and for any legacy Python code if touched.
+- **Primary Test Suite — .NET 11 (Default)**:
+  - Framework: **NUnit 4** in [`dotnet/tests/Laufen.Tests/`](dotnet/tests/Laufen.Tests/Laufen.Tests.csproj).
+  - Standard test command: **`./run dotnet-test`** (executes `dotnet test dotnet/Laufen.sln --no-restore`).
+  - **External API Isolation**: Standard tests (`./run dotnet-test`) must never perform real HTTP or live LLM requests. Mock external dependencies (`StubLlmClient`, `SimulationStubLlmClient`, `NarrativeStubLlmClient`, mocked `HttpMessageHandler`) and rely on fixtures (`TestWorkspaceHelper`) and range assertions rather than hardcoded volatile live-synced telemetry.
+- **Legacy Python Test Suite (Frozen / Maintenance Only)**:
+  - Applies only when modifying legacy Python code (`src/`), `./run`, [`src/core/contracts.py`](src/core/contracts.py), or documentation links.
+  - Follows the flat **Gherkin (`tests/*.feature`) + `pytest-bdd` + strict Test Driver pattern** (`tests/test_*.py`, [`tests/drivers.py`](tests/drivers.py); see [`tests/README.md`](tests/README.md)) and runs 100% mocked offline via `./run test`.
+- **Live E2E & Staging Sandbox**: Live external API interactions are strictly restricted to designated test tenants (`berni-test`), enforced by `StagingSafetyGuard` in `.NET` and safety checks in legacy Python (`./run test:e2e`).
+- **Operational Exemption**: No tests are required for operational tasks (running CLI commands, syncing/evaluating training data, generating dashboards, scheduling workouts, or adjusting local configuration).
+
+## Environment & Toolchain Paths
+- **.NET 11 SDK (Primary)**:
+  - Pinned in [`dotnet/global.json`](dotnet/global.json) (`net11.0`).
+  - `./run dotnet-test` automatically locates `dotnet` (`$PATH` or `~/.dotnet/dotnet`), sets `DOTNET_CLI_HOME=/tmp/dotnet-home` and `DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1`, and runs with `--no-restore` for fast offline execution.
+  - When invoking `dotnet` directly (e.g., `dotnet build`, `dotnet run`, or `dotnet restore` after NuGet changes), use `~/.dotnet/dotnet` if `dotnet` is not on `$PATH` and keep `DOTNET_CLI_HOME=/tmp/dotnet-home` in sandboxed terminals.
+- **Python Environment (Legacy & Differential Parity Prerequisite)**:
+  - Some differential parity tests in `Laufen.Tests` and the documentation drift check rely on `.venv`.
+  - Initialize via `./init.sh` (exports `.paths.env` and `.paths.json`). Always use `.venv/bin/python` / `.venv/bin/pytest` (or `source .paths.env`) — never invoke bare `python` or `pytest`.
 
 ## Task Runner & CLI Interface
-- **Central Runner**: Use `./run <command> [--athlete <slug> | --all]` for all operations (resolves tenant paths via [`src/athletes.py`](src/athletes.py) and [`athletes/registry.json`](athletes/registry.json)):
-  - `./run sync`: Sync profile, wellness, activities, calendar events & adaptive workout plan
-  - `./run sync-profile`: Fetch athlete profile & calibrated HR zones to `athletes/<slug>/athlete.json`
-  - `./run report`: Show terminal summary of recent runs & weekly trends
-  - `./run review`: Run incremental 4-stage physiological & compliance reviews (`athletes/<slug>/run_reviews.json`)
-  - `./run coach`: Execute Macro AI Coach pipeline (`athletes/<slug>/ai_coach_summary.json` & `coach_history.json`)
-  - `./run trace`: Inspect Coach thinking, evaluated decision criteria, rejected alternatives & `decision_trace.jsonl`
-  - `./run dashboard`: Generate multi-tenant HTML dashboard (`dist/<dashboard_slug>/index.html`)
-  - `./run preview [PORT]`: Build dashboard and launch local webserver (default port 8080)
-  - `./run plan`: Schedule workouts or inspect readiness markers (`--markers`, `--adaptive-plan`)
-  - `./run test`: Run the offline BDD test suite (including documentation & contract drift checks)
-  - `./run test:e2e`: Run live Intervals.icu staging tests against `berni-test`
-  - `./run init`: Run system initialization
+- **Central Runner ([`./run`](run))**:
+  - `./run dotnet-test [ARGS...]`: **Standard test command** — runs the offline .NET 11 test suite (`dotnet/Laufen.sln`). Supports NUnit filters (e.g., `./run dotnet-test --filter FullyQualifiedName~AutopilotCoachTests`).
+  - `./run test [ARGS...]`: Runs the legacy Python offline BDD test suite (including documentation & contract drift checks).
+  - `./run test:e2e [ARGS...]`: Runs live Intervals.icu staging tests against `berni-test`.
+  - `./run init`: Inspects the system and updates `.paths.env` / `.paths.json`.
+  - **Legacy Python operational commands** (`sync`, `sync-profile`, `report`, `review`, `coach`, `trace`, `dashboard`, `preview`, `plan`, `bot`, `briefing`, `evening`, `post-run-review`, etc., supporting `--athlete <slug> | --all` via [`src/athletes.py`](src/athletes.py) and [`athletes/registry.json`](athletes/registry.json)): frozen legacy runtime commands active until cutover.
+- **Active .NET 11 CLI (`Laufen.Cli`)**:
+  - Run via `dotnet run --project dotnet/src/Laufen.Cli/Laufen.Cli.csproj --no-build -- <command> [options]` (or the published `Laufen.Cli` binary).
+  - Core commands: `--health`, `athletes`, `report`, `markers`, `dossier`, `validate-workout`, `project-plan`, `coach-plan`, `simulate`, `narrate`, `review`, `sync-calendar`, `telegram-briefing`, `telegram-override`, `autopilot-run`, `sync-data`, `sync-profile`, `note`, `dashboard`, `daemon`, `trace`, `parity-audit`, `staging-soak`.
 
 ## Deployment & CI/CD Policy
-- **Strictly No Manual Deployments**: Never perform ad-hoc manual deployments (e.g., manual `rsync` to `~/dockerContainer/laufen`, manual copying of application bundles, or manual `systemctl --user restart` on server services).
-- **Exclusively Automated via CI/CD**: All deployments to Burkerserver, staging environments, and production services must be executed exclusively through the automated GitHub Actions CI/CD pipeline ([`.github/workflows/deploy-burkerserver.yml`](.github/workflows/deploy-burkerserver.yml)).
-- **Pipeline Integrity**: Code changes must be committed and pushed to `main` (or triggered via `workflow_dispatch`). The pipeline guarantees pre-flight CI testing, staging sandbox validation (`test:e2e`), atomic bundle synchronization, and post-deployment health verification.
+- **Strictly No Manual Deployments**: Never perform ad-hoc manual deployments (no manual `dotnet publish` to `~/dockerContainer/laufen-dotnet/bin`, no manual `rsync` to `~/dockerContainer/laufen`, no manual copying of bundles, and no manual `systemctl --user restart` on server services).
+- **Exclusively Automated via CI/CD**:
+  - **.NET 11 CI & Shadow CD**: [`.github/workflows/dotnet-ci-cd.yml`](.github/workflows/dotnet-ci-cd.yml) (Release build, `dotnet test`, `parity-audit --all`, `staging-soak`, shadow publish to `~/dockerContainer/laufen-dotnet/bin`, and `--health` smoke check) and [`.github/workflows/dotnet-shadow-run.yml`](.github/workflows/dotnet-shadow-run.yml) (daily isolated shadow autopilot run & comparison). Shadow daemon unit: [`dotnet/deploy/laufen-dotnet-daemon.service`](dotnet/deploy/laufen-dotnet-daemon.service).
+  - **Legacy Python Production CD**: [`.github/workflows/deploy-burkerserver.yml`](.github/workflows/deploy-burkerserver.yml) (path-whitelisted to legacy Python/config paths; runs `./run test`, staging `test:e2e`, and atomic bundle sync to `~/dockerContainer/laufen`).
+- **Pipeline Integrity**: Code changes must be committed and pushed to `main` (or triggered via `workflow_dispatch`).
 
 ## Documentation Co-Update & Drift Prevention Policy
-- **Mandatory Co-Update**: Whenever you add or modify CLI subcommands in [`./run`](run), JSON payload keys in analysis/planning modules, workout templates in [`workouts/templates/`](workouts/templates/), or domain rules, you **must** update [`src/core/contracts.py`](src/core/contracts.py), [`docs/SYSTEM_SPEC.md`](docs/SYSTEM_SPEC.md), and [`README.md`](README.md) in the same task.
-- **Automated Drift Verification**: [`tests/documentation_integrity.feature`](tests/documentation_integrity.feature) runs automatically during `./run test` and fails the build if any markdown file link is broken or uses an absolute path, if any `./run` command is missing from `./run help` or `README.md`, if any workout template is undocumented, or if core module outputs violate [`src/core/contracts.py`](src/core/contracts.py).
+- **Mandatory Co-Update**:
+  - When changing `.NET 11` domain rules, autopilot behavior, CLI commands, or contracts, update [`docs/SYSTEM_SPEC.md`](docs/SYSTEM_SPEC.md), [`docs/DOTNET_AGENTIC_COACH_DESIGN.md`](docs/DOTNET_AGENTIC_COACH_DESIGN.md), and/or [`docs/DOTNET_MIGRATION_PLAN.md`](docs/DOTNET_MIGRATION_PLAN.md) in the same task.
+  - When modifying CLI subcommands in [`./run`](run), legacy JSON contracts, or workout templates in [`workouts/templates/`](workouts/templates/), also update [`src/core/contracts.py`](src/core/contracts.py), [`docs/SYSTEM_SPEC.md`](docs/SYSTEM_SPEC.md), and [`README.md`](README.md).
+- **Automated Drift Verification**: [`tests/documentation_integrity.feature`](tests/documentation_integrity.feature) verifies that every relative link across active documentation (including `GEMINI.md`) resolves on disk without absolute paths, that `./run` subcommands match `./run help` and `README.md`, that workout templates are documented, and that legacy contract validators pass.
 
 ## Verification
-- Whenever scripts, tests, or contracts are created or edited, execute and pass the test suite before completing the task:
+- **Default — .NET 11 code or test changes**: Run the .NET 11 test suite before completing the task:
+  ```bash
+  ./run dotnet-test
+  # Targeted run:
+  ./run dotnet-test --filter FullyQualifiedName~<TestClassOrMethod>
+  ```
+  (Run `dotnet restore dotnet/Laufen.sln` first only when NuGet dependencies changed or on a clean checkout without restored assets.)
+- **Legacy Python, `./run`, or shared contract changes**: Run the legacy Python BDD suite (plus `./run dotnet-test` if shared contracts or differential parity tests are affected):
   ```bash
   ./run test
-  # or: .venv/bin/pytest tests/
   ```
-- For pure documentation-only edits (`*.md` files), do **not** trigger full test/verify runs; run only the fast documentation drift check when links, CLI commands, or template references changed:
+- **Pure documentation-only edits (`*.md` files)**: Do **not** trigger full test/verify runs; run only the fast documentation drift check when links, CLI commands, or template references changed:
   ```bash
   .venv/bin/pytest tests/test_documentation_integrity.py
   ```
