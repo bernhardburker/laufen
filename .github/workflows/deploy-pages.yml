@@ -1,6 +1,9 @@
 name: Deploy Dashboard to GitHub Pages
 
 on:
+  schedule:
+    - cron: '20 6,19 * * *'
+
   workflow_dispatch:
     inputs:
       athlete:
@@ -93,9 +96,16 @@ jobs:
 
       - name: Generate Primary .NET Dashboards under dist/ (Python Legacy under dist/python/)
         run: |
-          dotnet run --project dotnet/src/Laufen.Cli/Laufen.Cli.csproj -c Release -- dashboard --all --state-dir "$HOME/dockerContainer/laufen-dotnet/shadow" || echo "::warning ::.NET dashboard generation reported a warning"
+          DOTNET_WS="$HOME/dockerContainer/laufen-dotnet"
+          if [ -x "$DOTNET_WS/bin/Laufen.Cli" ]; then
+            "$DOTNET_WS/bin/Laufen.Cli" dashboard --all --workspace "$DOTNET_WS" || echo "::warning ::.NET dashboard generation reported a warning"
+          else
+            dotnet run --project dotnet/src/Laufen.Cli/Laufen.Cli.csproj -c Release -- dashboard --all --workspace "$DOTNET_WS" || echo "::warning ::.NET dashboard generation reported a warning"
+          fi
           mkdir -p dist/python
-          if [ -d "dist-dotnet" ]; then
+          if [ -d "$DOTNET_WS/dist-dotnet" ]; then
+            cp -rf "$DOTNET_WS/dist-dotnet/"* dist/ 2>/dev/null || true
+          elif [ -d "dist-dotnet" ]; then
             cp -rf dist-dotnet/* dist/ 2>/dev/null || true
           fi
           if [ ! -f "dist/index.html" ] && [ -f "$HOME/dockerContainer/laufen-dotnet/shadow/berni/index.html" ]; then

@@ -1,36 +1,6 @@
-name: CI, Staging & CD Deployment to Burkerserver
+name: Legacy Python Rollback Deploy (Manual Only)
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'athletes/*/athlete.json'
-      - 'src/**'
-      - 'tests/**'
-      - 'deploy/**'
-      - 'config/**'
-      - 'templates/**'
-      - 'workouts/**'
-      - 'run'
-      - 'init.sh'
-      - 'requirements.txt'
-      - 'pytest.ini'
-      - '.github/workflows/deploy-burkerserver.yml'
-  pull_request:
-    branches: [main]
-    paths:
-      - 'athletes/*/athlete.json'
-      - 'src/**'
-      - 'tests/**'
-      - 'deploy/**'
-      - 'config/**'
-      - 'templates/**'
-      - 'workouts/**'
-      - 'run'
-      - 'init.sh'
-      - 'requirements.txt'
-      - 'pytest.ini'
-      - '.github/workflows/deploy-burkerserver.yml'
   workflow_dispatch:
     inputs:
       skip_e2e:
@@ -141,36 +111,10 @@ jobs:
           echo "📊 Generiere lokales Dashboard..."
           ./run dashboard --all || echo "::warning ::Dashboard Generierung meldete Warnungen"
 
-      - name: 🤖 Telegram Bot Service installieren & neu starten
+      - name: 🩺 Legacy Bundle Verification
         run: |
           set -euo pipefail
           TARGET_DIR="$HOME/dockerContainer/laufen"
-
-          # User-Systemd Unit installieren
-          mkdir -p "$HOME/.config/systemd/user"
-          cp "$TARGET_DIR/deploy/laufen-telegram-bot.service" "$HOME/.config/systemd/user/laufen-telegram-bot.service"
-
-          # Daemon neu laden, aktivieren und neu starten
-          systemctl --user daemon-reload
-          systemctl --user enable laufen-telegram-bot.service
-          systemctl --user restart laufen-telegram-bot.service
-
-      - name: 🩺 Production Verification & Health Check
-        run: |
-          set -euo pipefail
-          TARGET_DIR="$HOME/dockerContainer/laufen"
-
-          echo "🩺 Warte 3 Sekunden auf Bot-Initialisierung..."
-          sleep 3
-
-          # Status des Bot-Services prüfen
-          if systemctl --user is-active --quiet laufen-telegram-bot.service; then
-            echo "✔ laufen-telegram-bot.service ist aktiv und läuft einwandfrei!"
-          else
-            echo "❌ laufen-telegram-bot.service ist nicht aktiv!"
-            journalctl --user -u laufen-telegram-bot.service -n 50 --no-pager
-            exit 1
-          fi
 
           # Dashboard-Prüfung
           if [ -f "$TARGET_DIR/dist/index.html" ]; then

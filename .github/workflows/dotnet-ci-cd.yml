@@ -60,7 +60,7 @@ jobs:
           dotnet run --project dotnet/src/Laufen.Cli/Laufen.Cli.csproj -c Release --no-build -- staging-soak --athlete berni
 
   cd:
-    name: 🚀 Deploy .NET Shadow Bundle to Burkerserver
+    name: 🚀 Deploy .NET Base Bundle to Burkerserver
     needs: [ci]
     if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
     concurrency:
@@ -97,6 +97,41 @@ jobs:
           cp athletes/registry.json "$WORKSPACE_DIR/athletes/registry.json.tmp"
           mv "$WORKSPACE_DIR/athletes/registry.json.tmp" "$WORKSPACE_DIR/athletes/registry.json"
 
+          # .env initial aus Legacy-Workspace übernehmen und LLM_PROVIDER=agy setzen (falls noch nicht vorhanden)
+          if [ ! -f "$WORKSPACE_DIR/.env" ] && [ -f "$HOME/dockerContainer/laufen/.env" ]; then
+            cp "$HOME/dockerContainer/laufen/.env" "$WORKSPACE_DIR/.env"
+          fi
+          if [ -f "$WORKSPACE_DIR/.env" ] && ! grep -qE '^[[:space:]]*LLM_PROVIDER=' "$WORKSPACE_DIR/.env"; then
+            printf '\nLLM_PROVIDER=agy\n' >> "$WORKSPACE_DIR/.env"
+          fi
+
+          # Initiales Live-State-Seeding aus Legacy-Workspace & Shadow-State (nur fehlende Dateien)
+          LEGACY_ATHLETES="$HOME/dockerContainer/laufen/athletes"
+          if [ -d "$LEGACY_ATHLETES" ]; then
+            for legacy_dir in "$LEGACY_ATHLETES"/*/; do
+              [ -d "$legacy_dir" ] || continue
+              slug="$(basename "$legacy_dir")"
+              target_dir="$WORKSPACE_DIR/athletes/$slug"
+              mkdir -p "$target_dir/streams"
+              for fname in intervals_activities.json intervals_wellness.json calendar_events.json coach_history.json run_reviews.json telegram_state.json; do
+                if [ -f "$legacy_dir/$fname" ] && [ ! -f "$target_dir/$fname" ]; then
+                  cp "$legacy_dir/$fname" "$target_dir/$fname"
+                fi
+              done
+              if [ -d "$legacy_dir/streams" ]; then
+                cp -rn "$legacy_dir/streams/." "$target_dir/streams/" 2>/dev/null || true
+              fi
+              shadow_dir="$WORKSPACE_DIR/shadow/$slug"
+              if [ -d "$shadow_dir" ]; then
+                for sname in block_compass.json decision_trace_dotnet.jsonl narrative_summary_dotnet.json narrative_commentary_dotnet.md run_reviews_dotnet.json; do
+                  if [ -f "$shadow_dir/$sname" ] && [ ! -f "$target_dir/$sname" ]; then
+                    cp "$shadow_dir/$sname" "$target_dir/$sname"
+                  fi
+                done
+              fi
+            done
+          fi
+
           # Statische athlete.json-Profile synchronisieren (live heart_rate-Zonen erhalten)
           for repo_cfg in athletes/*/athlete.json; do
             [ -f "$repo_cfg" ] || continue
@@ -116,25 +151,33 @@ jobs:
             fi
           done
 
-      - name: 🔧 Systemd-Unit aktualisieren (Neustart nur wenn bereits aktiv)
+      - name: 🔧 Systemd-Cutover (.NET Base Daemon aktivieren, Python Bot deaktivieren)
         run: |
           set -euo pipefail
           mkdir -p "$HOME/.config/systemd/user"
           cp dotnet/deploy/laufen-dotnet-daemon.service "$HOME/.config/systemd/user/laufen-dotnet-daemon.service"
           systemctl --user daemon-reload
+
+          if systemctl --user is-enabled --quiet laufen-telegram-bot.service 2>/dev/null || systemctl --user is-active --quiet laufen-telegram-bot.service 2>/dev/null; then
+            echo "🛑 Stoppe & deaktiviere Legacy laufen-telegram-bot.service..."
+            systemctl --user disable --now laufen-telegram-bot.service || true
+          fi
+
           if systemctl --user is-active --quiet laufen-dotnet-daemon.service; then
             echo "🔄 laufen-dotnet-daemon.service ist aktiv — starte neu..."
             systemctl --user restart laufen-dotnet-daemon.service
-            sleep 3
-            if ! systemctl --user is-active --quiet laufen-dotnet-daemon.service; then
-              echo "❌ laufen-dotnet-daemon.service konnte nicht neu gestartet werden!"
-              journalctl --user -u laufen-dotnet-daemon.service -n 50 --no-pager
-              exit 1
-            fi
-            echo "✔ laufen-dotnet-daemon.service läuft nach Deploy stabil."
           else
-            echo "ℹ️ laufen-dotnet-daemon.service ist nicht aktiv (Shadow-Modus) — Unit aktualisiert, kein automatischer Start."
+            echo "🚀 Aktiviere & starte laufen-dotnet-daemon.service..."
+            systemctl --user enable --now laufen-dotnet-daemon.service
           fi
+
+          sleep 3
+          if ! systemctl --user is-active --quiet laufen-dotnet-daemon.service; then
+            echo "❌ laufen-dotnet-daemon.service läuft nicht!"
+            journalctl --user -u laufen-dotnet-daemon.service -n 50 --no-pager
+            exit 1
+          fi
+          echo "✔ laufen-dotnet-daemon.service läuft stabil."
 
       - name: 🩺 Smoke-Check ausführen
         run: |

@@ -31,6 +31,12 @@ public sealed class AutopilotDaemonRunner(IDaemonClock? clock = null)
         WriteIndented = false
     };
 
+    private static readonly JsonSerializerOptions IndentedWriteOptions = new()
+    {
+        WriteIndented = true,
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
+    };
+
     private readonly IDaemonClock _clock = clock ?? SystemDaemonClock.Instance;
 
     public async Task<DaemonTickSummary> RunSingleTickAsync(
@@ -140,6 +146,32 @@ public sealed class AutopilotDaemonRunner(IDaemonClock? clock = null)
                     ? due.ReferenceDate.AddDays(1)
                     : due.ReferenceDate;
                 var entry = registry.Athletes[due.AthleteSlug];
+                if (!config.DryRun && intervalsClient is not null)
+                {
+                    try
+                    {
+                        _ = await TelemetrySyncService.SyncAthleteAsync(
+                            layout,
+                            entry,
+                            due.AthleteSlug,
+                            intervalsClient,
+                            due.ReferenceDate,
+                            new TelemetrySyncOptions
+                            {
+                                WriteToWorkspace = true,
+                                SyncProfile = true,
+                                SyncStreams = true,
+                                DryRun = false
+                            },
+                            allowProductionWrite: config.AllowProductionWrite,
+                            cancellationToken: cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException && !cancellationToken.IsCancellationRequested)
+                    {
+                        errors.Add($"Telemetry sync before {due.ActionKind} for '{due.AthleteSlug}' failed (using cached data): {ex.Message}");
+                    }
+                }
+
                 var data = AthleteDataRepository.LoadAthleteData(layout, registry, due.AthleteSlug);
                 var compass = AutopilotStateStore.LoadBlockCompass(layout, due.AthleteSlug);
                 var latestTrace = AutopilotStateStore.LoadLatestDecisionTrace(layout, due.AthleteSlug);
@@ -414,6 +446,7 @@ public sealed class AutopilotDaemonRunner(IDaemonClock? clock = null)
                         UpdatedAt = today,
                         AutoEventIds = syncExec.ResultingAutoEventIds
                     });
+                    await RefreshCalendarEventsOnDiskAsync(layout, slug, entry.IntervalsId, today, intervalsClient, cancellationToken).ConfigureAwait(false);
                 }
             }
 
@@ -485,6 +518,7 @@ public sealed class AutopilotDaemonRunner(IDaemonClock? clock = null)
                     UpdatedAt = refDate,
                     AutoEventIds = syncExec.ResultingAutoEventIds
                 });
+                await RefreshCalendarEventsOnDiskAsync(layout, slug, entry.IntervalsId, refDate, intervalsClient, cancellationToken).ConfigureAwait(false);
             }
         }
 
@@ -603,6 +637,7 @@ public sealed class AutopilotDaemonRunner(IDaemonClock? clock = null)
 
         if (!config.DryRun)
         {
+            WriteJsonAtomically(Path.Combine(layout.AthletesDirectory, slug, "intervals_activities.json"), mergedActivities);
             AutopilotStateStore.SaveDotNetRunReviews(layout, slug, updatedReviews);
         }
 
@@ -670,6 +705,7 @@ public sealed class AutopilotDaemonRunner(IDaemonClock? clock = null)
                         UpdatedAt = refDate,
                         AutoEventIds = syncExec.ResultingAutoEventIds
                     });
+                    await RefreshCalendarEventsOnDiskAsync(layout, slug, entry.IntervalsId, refDate, intervalsClient, cancellationToken).ConfigureAwait(false);
                 }
             }
 
@@ -693,6 +729,43 @@ public sealed class AutopilotDaemonRunner(IDaemonClock? clock = null)
         }
 
         return (1, rebuilt);
+    }
+
+    private static async Task RefreshCalendarEventsOnDiskAsync(
+        WorkspaceLayout layout,
+        string slug,
+        string intervalsId,
+        DateOnly refDate,
+        IIntervalsIcuClient intervalsClient,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var freshEvents = await intervalsClient.GetCalendarEventsAsync(
+                intervalsId,
+                refDate.AddDays(-14),
+                refDate.AddDays(21),
+                cancellationToken).ConfigureAwait(false);
+            WriteJsonAtomically(Path.Combine(layout.AthletesDirectory, slug, "calendar_events.json"), freshEvents);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException && !cancellationToken.IsCancellationRequested)
+        {
+            // Non-fatal: calendar write already succeeded on Intervals.icu; next sync will refresh local cache.
+        }
+    }
+
+    private static void WriteJsonAtomically<T>(string destinationPath, T payload)
+    {
+        var dir = Path.GetDirectoryName(destinationPath);
+        if (!string.IsNullOrEmpty(dir))
+        {
+            Directory.CreateDirectory(dir);
+        }
+
+        var tempPath = destinationPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        var json = JsonSerializer.Serialize(payload, IndentedWriteOptions) + "\n";
+        File.WriteAllText(tempPath, json, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        File.Move(tempPath, destinationPath, overwrite: true);
     }
 
     private static Dictionary<string, TelegramStateRecord?> LoadEffectiveTelegramStates(

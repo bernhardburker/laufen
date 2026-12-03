@@ -1,5 +1,5 @@
 [Unit]
-Description=Laufen Hub (.NET 11) - Shadow Autopilot Daemon & Telegram Bot
+Description=Laufen Hub (.NET 11) - Autopilot Daemon & Telegram Bot
 After=network-online.target
 Wants=network-online.target
 
@@ -8,7 +8,7 @@ Type=simple
 WorkingDirectory=%h/dockerContainer/laufen-dotnet
 Environment=DOTNET_ROOT=%h/.dotnet
 EnvironmentFile=-%h/dockerContainer/laufen-dotnet/.env
-ExecStart=%h/dockerContainer/laufen-dotnet/bin/Laufen.Cli daemon --poll-interval 5 --activity-poll-minutes 10 --apply --send
+ExecStart=%h/dockerContainer/laufen-dotnet/bin/Laufen.Cli daemon --poll-interval 5 --activity-poll-minutes 10 --provider agy --apply --send --allow-production-write
 Restart=always
 RestartSec=10
 

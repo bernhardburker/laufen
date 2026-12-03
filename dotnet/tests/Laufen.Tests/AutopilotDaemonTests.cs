@@ -199,6 +199,8 @@ public class AutopilotDaemonTests
 
             var testReviews = AutopilotStateStore.LoadDotNetRunReviews(layout, "berni-test");
             Assert.That(testReviews.ContainsKey("new_run_77"), Is.True);
+            var testData = AthleteDataRepository.LoadAthleteData(layout, AthleteDataRepository.LoadRegistry(layout), "berni-test");
+            Assert.That(testData.Activities.Any(a => a.Id == "new_run_77"), Is.True);
             var testState = AutopilotStateStore.LoadDotNetTelegramState(layout, "berni-test");
             Assert.That(testState!.NotifiedActivityIds, Does.Contain("new_run_77"));
             Assert.That(File.Exists(Path.Combine(tempRoot, "dist-dotnet", "berni", "index.html")), Is.True);
@@ -275,6 +277,103 @@ public class AutopilotDaemonTests
         return tempRoot;
     }
 
+    [Test]
+    public async Task MorningBriefingSyncsTelemetryToWorkspaceAndRefreshesCalendarEventsOnDisk()
+    {
+        var tempRoot = CreateTempMultiAthleteWorkspace();
+        try
+        {
+            var layout = WorkspaceLayout.FromRoot(tempRoot);
+            var now = new DateTimeOffset(2026, 11, 25, 7, 0, 0, TimeSpan.Zero);
+            var runner = new AutopilotDaemonRunner(new FixedDaemonClock(now));
+
+            // Keep berni-test already briefed today so only berni triggers MorningBriefing
+            AutopilotStateStore.SaveDotNetTelegramState(layout, "berni", new TelegramStateRecord
+            {
+                LastBriefingDate = "2026-11-24",
+                LastActivitiesPollTs = now.ToUnixTimeSeconds()
+            });
+            AutopilotStateStore.SaveDotNetTelegramState(layout, "berni-test", new TelegramStateRecord
+            {
+                LastBriefingDate = "2026-11-25",
+                LastActivitiesPollTs = now.ToUnixTimeSeconds()
+            });
+
+            var fakeIntervals = new FakeIntervalsClient
+            {
+                ActivitiesByAthleteId =
+                {
+                    ["i697752"] = [MakeRun("synced_morning_run", new DateTime(2026, 11, 24, 8, 0, 0, DateTimeKind.Unspecified))]
+                },
+                WellnessByAthleteId =
+                {
+                    ["i697752"] =
+                    [
+                        new IntervalsWellnessEntry
+                        {
+                            Id = new DateOnly(2026, 11, 25),
+                            Updated = now,
+                            TempWeight = false,
+                            TempRestingHr = false,
+                            RestingHr = 48,
+                            Hrv = 72.0,
+                            SleepSecs = 28800,
+                            Ctl = 14.0,
+                            Atl = 15.0
+                        }
+                    ]
+                },
+                CalendarByAthleteId =
+                {
+                    ["i697752"] =
+                    [
+                        new CalendarEventEntry
+                        {
+                            Id = 9101,
+                            AthleteId = "i697752",
+                            Category = "WORKOUT",
+                            StartDateLocal = new DateTime(2026, 11, 27, 7, 0, 0, DateTimeKind.Unspecified),
+                            Name = "Synced Calendar Run",
+                            ExternalId = "laufen-auto-2026-11-27"
+                        }
+                    ]
+                }
+            };
+
+            var tick = await runner.RunSingleTickAsync(
+                layout,
+                new DaemonRuntimeConfig
+                {
+                    DryRun = false,
+                    ApplyCalendar = true,
+                    SendTelegram = false,
+                    AllowProductionWrite = true,
+                    RebuildDashboardOnChange = false
+                },
+                telegramClient: null,
+                fakeIntervals,
+                new SimulationStubLlmClient(),
+                new NarrativeStubLlmClient());
+
+            Assert.That(tick.Errors, Is.Empty);
+            Assert.That(tick.MorningBriefingsTriggered, Is.EqualTo(1));
+            Assert.That(fakeIntervals.WellnessCalls, Is.GreaterThanOrEqualTo(1));
+            Assert.That(fakeIntervals.CalendarReadCalls, Is.GreaterThanOrEqualTo(2));
+
+            var syncedData = AthleteDataRepository.LoadAthleteData(layout, AthleteDataRepository.LoadRegistry(layout), "berni");
+            Assert.That(syncedData.Activities.Any(a => a.Id == "synced_morning_run"), Is.True);
+            Assert.That(syncedData.WellnessRecords.Any(w => w.Id == new DateOnly(2026, 11, 25)), Is.True);
+            Assert.That(syncedData.CalendarEvents.Any(e => e.Id == 9101), Is.True);
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+            {
+                Directory.Delete(tempRoot, recursive: true);
+            }
+        }
+    }
+
     private sealed class CountingLlmClient(ILlmClient inner) : ILlmClient
     {
         public int CallCount { get; private set; }
@@ -338,6 +437,10 @@ public class AutopilotDaemonTests
 
         public string? FailActivitiesForAthleteId { get; init; }
         public Dictionary<string, IReadOnlyList<IntervalsActivityEntry>> ActivitiesByAthleteId { get; } = new(StringComparer.Ordinal);
+        public Dictionary<string, IReadOnlyList<IntervalsWellnessEntry>> WellnessByAthleteId { get; } = new(StringComparer.Ordinal);
+        public Dictionary<string, IReadOnlyList<CalendarEventEntry>> CalendarByAthleteId { get; } = new(StringComparer.Ordinal);
+        public int WellnessCalls { get; private set; }
+        public int CalendarReadCalls { get; private set; }
 
         public Task<IReadOnlyList<IntervalsActivityEntry>> GetActivitiesAsync(
             string athleteId,
@@ -362,12 +465,18 @@ public class AutopilotDaemonTests
             });
 
         public Task<IReadOnlyList<IntervalsWellnessEntry>> GetWellnessAsync(
-            string athleteId, DateOnly oldest, DateOnly newest, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<IntervalsWellnessEntry>>([]);
+            string athleteId, DateOnly oldest, DateOnly newest, CancellationToken cancellationToken = default)
+        {
+            WellnessCalls++;
+            return Task.FromResult(WellnessByAthleteId.TryGetValue(athleteId, out var list) ? list : []);
+        }
 
         public Task<IReadOnlyList<CalendarEventEntry>> GetCalendarEventsAsync(
-            string athleteId, DateOnly oldest, DateOnly newest, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<CalendarEventEntry>>([]);
+            string athleteId, DateOnly oldest, DateOnly newest, CancellationToken cancellationToken = default)
+        {
+            CalendarReadCalls++;
+            return Task.FromResult(CalendarByAthleteId.TryGetValue(athleteId, out var list) ? list : []);
+        }
 
         public Task<CalendarEventEntry> CreateCalendarEventAsync(
             string athleteId,

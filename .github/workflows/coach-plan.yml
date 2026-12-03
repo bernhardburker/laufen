@@ -98,44 +98,9 @@ jobs:
             "athletes/$ATHLETE/ai_coach_commentary.md" \
             "athletes/$ATHLETE/athlete.json" || true
 
-      - name: Execute Adaptive Calendar Planning or Ad-hoc Override
-        env:
-          INTERVALS_API_KEY: ${{ secrets.INTERVALS_API_KEY }}
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          ATHLETE: ${{ inputs.athlete || 'berni' }}
-          MODE: ${{ inputs.mode }}
-          TARGET_DATE: ${{ inputs.target_date }}
-          ACTION_KEY: ${{ inputs.action }}
-          FEEDBACK_TEXT: ${{ inputs.feedback }}
+      - name: Python Read-Only Comparison Notice (No Intervals.icu Write)
         run: |
-          eval "$(.venv/bin/python src/athletes.py --env "$ATHLETE")"
-          if [ "$MODE" = "evening" ]; then
-            .venv/bin/python src/planner/schedule_workout.py \
-              --adaptive-plan \
-              --evening-preview \
-              --dual-options \
-              --athlete-id "$INTERVALS_ATHLETE_ID" \
-              --activities-file "$ACTIVITIES_PATH" \
-              --events-file "$CALENDAR_EVENTS_PATH"
-          elif [ "$MODE" = "morning" ]; then
-            .venv/bin/python src/planner/schedule_workout.py \
-              --adaptive-plan \
-              --athlete-id "$INTERVALS_ATHLETE_ID" \
-              --activities-file "$ACTIVITIES_PATH" \
-              --events-file "$CALENDAR_EVENTS_PATH"
-          elif [ "$MODE" = "adhoc" ]; then
-            CMD_ARGS=(--apply-adhoc --athlete "$ATHLETE")
-            if [ -n "$TARGET_DATE" ]; then
-              CMD_ARGS+=(--target-date "$TARGET_DATE")
-            fi
-            if [ -n "$ACTION_KEY" ]; then
-              CMD_ARGS+=(--action "$ACTION_KEY")
-            fi
-            if [ -n "$FEEDBACK_TEXT" ]; then
-              CMD_ARGS+=(--feedback "$FEEDBACK_TEXT")
-            fi
-            .venv/bin/python src/integrations/telegram_bot.py "${CMD_ARGS[@]}"
-          fi
+          echo "ℹ️ .NET Autopilot Daemon is active base; Python coach-plan runs in read-only comparison mode (no calendar writes, no Telegram sends)."
 
       - name: Publish Decision Trace & Coach Commentary to Job Summary
         if: always()
@@ -163,36 +128,11 @@ jobs:
             fi
           fi
 
-      - name: Trigger Downstream Notification & Dashboard Workflows
+      - name: Trigger Dashboard Rebuild
         if: success()
         env:
           GH_TOKEN: ${{ github.token }}
           ATHLETE: ${{ inputs.athlete || 'berni' }}
-          MODE: ${{ inputs.mode }}
-          TARGET_DATE: ${{ inputs.target_date }}
-          ACTION_KEY: ${{ inputs.action }}
-          FEEDBACK_TEXT: ${{ inputs.feedback }}
         run: |
-          if [ "$MODE" = "morning" ] || [ "$MODE" = "evening" ]; then
-            gh workflow run send-telegram.yml \
-              -f athlete="$ATHLETE" \
-              -f mode="$MODE" \
-              -f target_date="$TARGET_DATE" \
-              -f force="true" || echo "::warning ::Failed to trigger send-telegram.yml"
-          fi
           gh workflow run deploy-pages.yml \
             -f athlete="$ATHLETE" || echo "::warning ::Failed to trigger deploy-pages.yml"
-
-          SHADOW_TRIGGER="morning_sync"
-          if [ "$MODE" = "adhoc" ]; then
-            SHADOW_TRIGGER="telegram_override"
-          fi
-          SHADOW_ARGS=(-f athlete="$ATHLETE" -f provider="agy" -f trigger="$SHADOW_TRIGGER")
-          if [ -n "$TARGET_DATE" ]; then
-            SHADOW_ARGS+=(-f target_date="$TARGET_DATE")
-          fi
-          SHADOW_MSG="${FEEDBACK_TEXT:-$ACTION_KEY}"
-          if [ -n "$SHADOW_MSG" ]; then
-            SHADOW_ARGS+=(-f message="$SHADOW_MSG")
-          fi
-          gh workflow run dotnet-shadow-run.yml "${SHADOW_ARGS[@]}" || echo "::warning ::Failed to trigger dotnet-shadow-run.yml"
