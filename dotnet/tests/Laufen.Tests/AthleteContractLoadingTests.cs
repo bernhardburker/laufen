@@ -44,7 +44,7 @@ public class AthleteContractLoadingTests
         var berniTest = registry.Athletes["berni-test"];
         Assert.That(berniTest.IntervalsId, Is.EqualTo("i771119"));
         Assert.That(berniTest.Active, Is.False);
-        Assert.That(berniTest.TelegramChatId, Is.Null);
+        Assert.That(berniTest.TelegramChatId, Is.EqualTo("157754568"));
         Assert.That(berniTest.BriefingEnabled, Is.Null);
     }
 

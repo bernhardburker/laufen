@@ -13,7 +13,8 @@
       "intervals_id": "i771119",
       "display_name": "Berni Test",
       "active": false,
-      "dashboard_slug": "berni-test-415ebf"
+      "dashboard_slug": "berni-test-415ebf",
+      "telegram_chat_id": "157754568"
     }
   }
 }

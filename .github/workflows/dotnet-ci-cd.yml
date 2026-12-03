@@ -5,11 +5,15 @@ on:
     branches: [main]
     paths:
       - 'dotnet/**'
+      - 'athletes/registry.json'
+      - 'athletes/*/athlete.json'
       - '.github/workflows/dotnet-ci-cd.yml'
   pull_request:
     branches: [main]
     paths:
       - 'dotnet/**'
+      - 'athletes/registry.json'
+      - 'athletes/*/athlete.json'
       - '.github/workflows/dotnet-ci-cd.yml'
   workflow_dispatch:
 
@@ -78,11 +82,63 @@ jobs:
       - name: 📦 Shadow-Bundle nach ~/dockerContainer/laufen-dotnet/bin publishen
         run: |
           set -euo pipefail
-          TARGET_DIR="$HOME/dockerContainer/laufen-dotnet/bin"
-          mkdir -p "$TARGET_DIR"
-          dotnet publish dotnet/src/Laufen.Cli/Laufen.Cli.csproj -c Release -o "$TARGET_DIR"
+          WORKSPACE_DIR="$HOME/dockerContainer/laufen-dotnet"
+          BIN_DIR="$WORKSPACE_DIR/bin"
+          mkdir -p "$BIN_DIR"
+          dotnet publish dotnet/src/Laufen.Cli/Laufen.Cli.csproj -c Release -o "$BIN_DIR"
+
+      - name: 🧩 Runtime-Workspace-Konfiguration synchronisieren (Live-State geschützt)
+        run: |
+          set -euo pipefail
+          WORKSPACE_DIR="$HOME/dockerContainer/laufen-dotnet"
+          mkdir -p "$WORKSPACE_DIR/athletes"
+
+          # registry.json atomar synchronisieren
+          cp athletes/registry.json "$WORKSPACE_DIR/athletes/registry.json.tmp"
+          mv "$WORKSPACE_DIR/athletes/registry.json.tmp" "$WORKSPACE_DIR/athletes/registry.json"
+
+          # Statische athlete.json-Profile synchronisieren (live heart_rate-Zonen erhalten)
+          for repo_cfg in athletes/*/athlete.json; do
+            [ -f "$repo_cfg" ] || continue
+            slug="$(basename "$(dirname "$repo_cfg")")"
+            target_dir="$WORKSPACE_DIR/athletes/$slug"
+            target_cfg="$target_dir/athlete.json"
+            mkdir -p "$target_dir"
+            if [ -f "$target_cfg" ]; then
+              jq -s '
+                .[0] as $repo | .[1] as $live |
+                ($repo | .athlete = ($repo.athlete + (if ($live.athlete.heart_rate // null) != null then {heart_rate: $live.athlete.heart_rate} else {} end)))
+              ' "$repo_cfg" "$target_cfg" > "$target_cfg.tmp"
+              mv "$target_cfg.tmp" "$target_cfg"
+            else
+              cp "$repo_cfg" "$target_cfg.tmp"
+              mv "$target_cfg.tmp" "$target_cfg"
+            fi
+          done
+
+      - name: 🔧 Systemd-Unit aktualisieren (Neustart nur wenn bereits aktiv)
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.config/systemd/user"
+          cp dotnet/deploy/laufen-dotnet-daemon.service "$HOME/.config/systemd/user/laufen-dotnet-daemon.service"
+          systemctl --user daemon-reload
+          if systemctl --user is-active --quiet laufen-dotnet-daemon.service; then
+            echo "🔄 laufen-dotnet-daemon.service ist aktiv — starte neu..."
+            systemctl --user restart laufen-dotnet-daemon.service
+            sleep 3
+            if ! systemctl --user is-active --quiet laufen-dotnet-daemon.service; then
+              echo "❌ laufen-dotnet-daemon.service konnte nicht neu gestartet werden!"
+              journalctl --user -u laufen-dotnet-daemon.service -n 50 --no-pager
+              exit 1
+            fi
+            echo "✔ laufen-dotnet-daemon.service läuft nach Deploy stabil."
+          else
+            echo "ℹ️ laufen-dotnet-daemon.service ist nicht aktiv (Shadow-Modus) — Unit aktualisiert, kein automatischer Start."
+          fi
 
       - name: 🩺 Smoke-Check ausführen
         run: |
           set -euo pipefail
-          "$HOME/dockerContainer/laufen-dotnet/bin/Laufen.Cli" --health
+          WORKSPACE_DIR="$HOME/dockerContainer/laufen-dotnet"
+          "$WORKSPACE_DIR/bin/Laufen.Cli" --health
+          "$WORKSPACE_DIR/bin/Laufen.Cli" athletes --workspace "$WORKSPACE_DIR"
