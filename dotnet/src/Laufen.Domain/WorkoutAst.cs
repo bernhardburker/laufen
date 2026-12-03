@@ -76,6 +76,9 @@ public sealed record BlockCompassSnapshot
     [JsonPropertyName("health_state")]
     public string? HealthState { get; init; }
 
+    [JsonPropertyName("health_state_since")]
+    public DateOnly? HealthStateSince { get; init; }
+
     [JsonPropertyName("auto_event_ids")]
     public IReadOnlyList<long>? AutoEventIds { get; init; }
 

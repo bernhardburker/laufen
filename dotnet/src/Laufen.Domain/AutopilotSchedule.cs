@@ -461,6 +461,8 @@ public static class AutopilotScheduleGatekeeper
 
         var result = new List<ReconciledScheduleWorkout>();
 
+        var lockedDateSet = dossier.Calendar.UserLockedDates.ToHashSet();
+
         // 2. Apply upserts (replacing any auto items on the upserted date)
         var upsertedDates = new HashSet<DateOnly>();
         foreach (var op in decision.Operations)
@@ -484,12 +486,14 @@ public static class AutopilotScheduleGatekeeper
             var compiled = compileUpserts ? IntervalsWorkoutCompiler.Compile(op.Workout) : null;
             var duration = compiled?.TotalDurationSeconds ?? WorkoutModalityValidator.ComputeTotalDurationSeconds(op.Workout);
             var estLoad = TrainingLoadProjector.EstimateWorkoutLoad(op.Workout);
+            var isLockedTarget = lockedDateSet.Contains(op.Date)
+                || (string.Equals(decision.Trigger, "telegram_override", StringComparison.Ordinal) && op.Date == decision.ReferenceDate);
 
             result.Add(new ReconciledScheduleWorkout
             {
                 Date = op.Date,
                 Tier = op.Date <= watchCutoff ? "watch_commit" : "preview",
-                Ownership = string.Equals(decision.Trigger, "telegram_override", StringComparison.Ordinal) ? "user_locked" : "auto",
+                Ownership = isLockedTarget ? "user_locked" : "auto",
                 Source = "upsert",
                 ExistingEventId = replacedAuto.Count == 1 ? replacedAuto[0].Id : null,
                 Title = op.Workout.Title.Trim(),
@@ -534,7 +538,7 @@ public static class AutopilotScheduleGatekeeper
     {
         if (string.Equals(dossier.CurrentCompass?.HealthState, "SickHold", StringComparison.Ordinal)
             && string.Equals(decision.HealthState, "Normal", StringComparison.Ordinal)
-            && CountCleanBaseRunsSince(dossier, dossier.CurrentCompass!.UpdatedAt) < 2)
+            && CountCleanBaseRunsSince(dossier, dossier.CurrentCompass!.HealthStateSince ?? dossier.CurrentCompass.UpdatedAt) < 2)
         {
             errors.Add(new WorkoutValidationError(
                 "sickhold_requires_reentry_step",
@@ -557,8 +561,11 @@ public static class AutopilotScheduleGatekeeper
         var hasHealthBreakClue = CoachIntelligenceDossierBuilder.HasBreakHealthClue(breakCtx);
         var requiredBreakRuns = CoachIntelligenceDossierBuilder.GetRequiredCleanBaseRunsForBreak(breakCtx);
         var breakRequiresRampUp = breakCtx.HasRecentExtendedBreak && breakCtx.CleanBaseRunsSinceRecentBreak < requiredBreakRuns;
-        var cleanRunsSinceCompass = dossier.CurrentCompass is not null
-            ? CountCleanBaseRunsSince(dossier, dossier.CurrentCompass.UpdatedAt)
+        var compassStateSince = dossier.CurrentCompass is not null
+            ? (dossier.CurrentCompass.HealthStateSince ?? dossier.CurrentCompass.UpdatedAt)
+            : (DateOnly?)null;
+        var cleanRunsSinceCompass = compassStateSince.HasValue
+            ? CountCleanBaseRunsSince(dossier, compassStateSince.Value)
             : 0;
         var requiredCompassRuns = breakCtx.HasRecentExtendedBreak && !hasHealthBreakClue && dossier.CurrentCompass?.HealthState is "ReEntry"
             ? requiredBreakRuns

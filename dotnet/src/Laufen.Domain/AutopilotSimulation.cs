@@ -804,9 +804,17 @@ public static class AutopilotSimulator
                     userLockedDates,
                     ref nextEventId);
 
+                var nextHealth = outcome.Decision.UpdatedCompass.HealthState ?? outcome.Decision.HealthState;
+                var sameHealth = string.Equals(currentCompass?.HealthState, nextHealth, StringComparison.OrdinalIgnoreCase);
+                var healthSince = sameHealth
+                    ? (currentCompass?.HealthStateSince ?? currentCompass?.UpdatedAt ?? refDate)
+                    : refDate;
+
                 currentCompass = outcome.Decision.UpdatedCompass with
                 {
                     UpdatedAt = refDate,
+                    HealthState = nextHealth,
+                    HealthStateSince = healthSince,
                     AutoEventIds = [.. autoEventIds.OrderBy(id => id)]
                 };
 
@@ -886,7 +894,7 @@ public static class AutopilotSimulator
         {
             foreach (var op in decision.Operations)
             {
-                if (op.Operation is "delete" or "upsert")
+                if (op.Operation is "delete" or "upsert" && op.Date == decision.ReferenceDate)
                 {
                     userLockedDates.Add(op.Date);
                 }
@@ -1438,9 +1446,12 @@ public static class AutopilotSimulationAuditor
         List<SimulationAuditFinding> findings)
     {
         var refDate = dossier.ReferenceDate;
-        var cleanRunsSinceCompass = dossier.CurrentCompass is not null
+        var compassStateSince = dossier.CurrentCompass is not null
+            ? (dossier.CurrentCompass.HealthStateSince ?? dossier.CurrentCompass.UpdatedAt)
+            : (DateOnly?)null;
+        var cleanRunsSinceCompass = compassStateSince.HasValue
             ? dossier.StimulusProgression.BaseProgressionChain.Count(s =>
-                s.Date >= dossier.CurrentCompass.UpdatedAt
+                s.Date >= compassStateSince.Value
                 && !s.IsCompromised
                 && (s.Z1Z2Percentage is null or >= 80.0))
             : 0;

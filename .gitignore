@@ -61,3 +61,7 @@ dotnet/**/bin/
 dotnet/**/obj/
 dotnet/**/TestResults/
 dotnet/**/*.user
+
+# Local Worktrees & On-Demand Simulation Outputs
+.worktrees/
+simulations/

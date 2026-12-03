@@ -18,6 +18,7 @@ Detailed system architecture, coaching philosophy, data contracts, and operation
 - **[`docs/ARCHITECTURE_REVIEW_AND_FINDINGS.md`](docs/ARCHITECTURE_REVIEW_AND_FINDINGS.md)**: **IST Convergence Status & Roadmap** (completed architectural phases, open multi-day handoff findings, and next implementation steps).
 - **[`docs/WORKFLOW_DISPATCH_ARCHITECTURE_PLAN.md`](docs/WORKFLOW_DISPATCH_ARCHITECTURE_PLAN.md)**: Event-driven GitHub Actions workflow dispatch & thin Telegram event-router architecture.
 - **[`docs/FORESIGHT_ENGINE_PLAN.md`](docs/FORESIGHT_ENGINE_PLAN.md)** & **[`docs/AGENTIC_SIMULATION_PLAN.md`](docs/AGENTIC_SIMULATION_PLAN.md)**: Planned 14–28 day load/deload projection engine and multi-day scenario simulator.
+- **[`docs/CLOSED_LOOP_SIMULATION.md`](docs/CLOSED_LOOP_SIMULATION.md)**: Multi-week closed-loop Coach evaluation & persona simulator (`Laufen.Cli simulate-loop`, `COACH-Q1`..`Q6` scorecard).
 - **[`src/core/contracts.py`](src/core/contracts.py)**: Executable `TypedDict` data contracts and runtime schema validators.
 - **[`tests/README.md`](tests/README.md)**: Two-tier BDD testing architecture (`pytest-bdd` + Test Driver Pattern) and offline/staging isolation.
 - **[`docs/archive/`](docs/archive/README.md)**: Historical design plans and superseded specifications.

@@ -65,6 +65,11 @@ public static partial class LaufenCliRunner
                 return ExecuteSimulate(parsed, stdout, stderr, workingDirectory);
             }
 
+            if (string.Equals(parsed.Command, "simulate-loop", StringComparison.Ordinal))
+            {
+                return ExecuteSimulateLoop(parsed, stdout, stderr, workingDirectory);
+            }
+
             if (string.Equals(parsed.Command, "narrate", StringComparison.Ordinal))
             {
                 return ExecuteNarrate(parsed, stdout, stderr, workingDirectory);
@@ -526,6 +531,7 @@ public static partial class LaufenCliRunner
         stdout.WriteLine("  project-plan              Validate & reconcile a 14-day AutopilotPlanDecision + Banister curve");
         stdout.WriteLine("  coach-plan                Run RollingAutopilotCoach via stub/agy/gemini (--dry-run supported)");
         stdout.WriteLine("  simulate                  Run multi-day self-healing simulation scenarios & invariant auditor");
+        stdout.WriteLine("  simulate-loop             Run closed-loop multi-week persona simulation & Coach Quality Scorecard");
         stdout.WriteLine("  narrate                   Run decoupled Role 2 ProgressNarrator (--dry-run supported)");
         stdout.WriteLine("  review                    Compute deterministic 4-stage post-run reviews & stream GAP stats");
         stdout.WriteLine("  sync-calendar             Build/apply idempotent 14d Intervals.icu sync plan (--dry-run default)");
@@ -563,6 +569,9 @@ public static partial class LaufenCliRunner
         stdout.WriteLine("  --callback <data>         Inline button callback data for 'telegram-override' (e.g. accept:2026-12-01)");
         stdout.WriteLine("  --stub-response <path>    JSON response file for '--provider stub'");
         stdout.WriteLine("  --scenario <name|all>     Simulation scenario for 'simulate' (default: all)");
+        stdout.WriteLine("  --persona <name|core|all> Persona(s) for 'simulate-loop' (empirical_status_quo, compliant_3x, eager_overpacer, disrupted_real_life)");
+        stdout.WriteLine("  --days <N>                Simulation horizon in days for 'simulate-loop' (7..210)");
+        stdout.WriteLine("  --seed <N>                Deterministic RNG seed for 'simulate-loop' (default: 42)");
         stdout.WriteLine("  --output-dir <path>       Override isolated artifact output directory for 'simulate', 'sync-data', 'sync-profile', and 'autopilot-run'");
         stdout.WriteLine("  --output <path>           Override output HTML path for 'dashboard'");
         stdout.WriteLine("  --state-dir <path>        Override isolated .NET state/shadow directory for 'dashboard'");
@@ -595,6 +604,10 @@ public static partial class LaufenCliRunner
         bool asJson = false;
         int recentLimit = 5;
         int maxWeeks = 12;
+        int? explicitWeeks = null;
+        int? simulationDays = null;
+        int? seed = null;
+        string? persona = null;
         DateOnly? asOfDate = null;
         DateOnly? refDate = null;
         DateOnly? targetDate = null;
@@ -666,6 +679,30 @@ public static partial class LaufenCliRunner
                     break;
                 case "--weeks":
                     if (!TryReadInt(args, ref i, arg, out maxWeeks, out error))
+                    {
+                        parsed = default!;
+                        return false;
+                    }
+                    explicitWeeks = maxWeeks;
+                    break;
+                case "--days":
+                    if (!TryReadInt(args, ref i, arg, out var simDaysVal, out error))
+                    {
+                        parsed = default!;
+                        return false;
+                    }
+                    simulationDays = simDaysVal;
+                    break;
+                case "--seed":
+                    if (!TryReadInt(args, ref i, arg, out var seedVal, out error))
+                    {
+                        parsed = default!;
+                        return false;
+                    }
+                    seed = seedVal;
+                    break;
+                case "--persona":
+                    if (!TryReadValue(args, ref i, arg, out persona, out error))
                     {
                         parsed = default!;
                         return false;
@@ -955,7 +992,11 @@ public static partial class LaufenCliRunner
             activityPollMinutes,
             traceTriggerFilter ?? explicitTrigger,
             markdown,
-            stateDir);
+            stateDir,
+            explicitWeeks,
+            simulationDays,
+            seed,
+            persona);
         return true;
     }
 
@@ -2524,5 +2565,9 @@ public static partial class LaufenCliRunner
         int ActivityPollMinutes,
         string? TraceTriggerFilter,
         bool Markdown,
-        string? StateDir);
+        string? StateDir = null,
+        int? ExplicitWeeks = null,
+        int? SimulationDays = null,
+        int? Seed = null,
+        string? Persona = null);
 }

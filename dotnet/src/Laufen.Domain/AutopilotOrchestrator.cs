@@ -67,10 +67,34 @@ public static class AutopilotHysteresisEvaluator
         {
             reasons.Add("watch_window_underfilled");
         }
+        else if (isSickHold
+            && dossier.Readiness.MedicalRedFlags.Count == 0
+            && (dossier.Readiness.RestingHrDelta is null or < 2.5)
+            && (dossier.CurrentCompass is null || dossier.ReferenceDate > dossier.CurrentCompass.UpdatedAt))
+        {
+            reasons.Add("sick_hold_recovery_ready");
+        }
 
         if (uncompletedWatchWorkouts.GroupBy(e => e.Date).Any(g => g.Count() > 1))
         {
             reasons.Add("duplicate_scheduled_day");
+        }
+
+        if (dossier.StimulusProgression.Ledger.DeloadWeekRecommended)
+        {
+            var currentWeekMonday = dossier.ReferenceDate.AddDays(-(((int)dossier.ReferenceDate.DayOfWeek + 6) % 7));
+            var currentWeekSunday = currentWeekMonday.AddDays(6);
+            var deloadWindowWorkouts = uncompletedWatchWorkouts.Where(e => e.Date <= currentWeekSunday).ToList();
+            var deloadWeekHasQuality = deloadWindowWorkouts.Any(e =>
+                e.Name.Contains("interval", StringComparison.OrdinalIgnoreCase)
+                || e.Name.Contains("threshold", StringComparison.OrdinalIgnoreCase)
+                || e.Name.Contains("schwelle", StringComparison.OrdinalIgnoreCase)
+                || e.Name.Contains("tempo", StringComparison.OrdinalIgnoreCase));
+            var deloadWeekMinutes = deloadWindowWorkouts.Sum(e => (e.DurationSeconds ?? 2700) / 60.0);
+            if (deloadWeekHasQuality || deloadWeekMinutes > 120.0)
+            {
+                reasons.Add("deload_rebalance_due");
+            }
         }
 
         if (dossier.Readiness.RestingHrDelta is >= 3.0)
@@ -256,7 +280,20 @@ public sealed class AutopilotCycleOrchestrator(ICoachPlanningStrategy planner, I
                 isDryRun: request.IsDryRun);
         }
 
-        var effectiveCompass = planningOutcome?.Decision?.UpdatedCompass ?? request.CurrentCompass;
+        BlockCompassSnapshot? effectiveCompass = request.CurrentCompass;
+        if (planningOutcome?.Decision is { } planDec)
+        {
+            var nextHealth = planDec.UpdatedCompass.HealthState ?? planDec.HealthState;
+            var sameHealth = string.Equals(request.CurrentCompass?.HealthState, nextHealth, StringComparison.OrdinalIgnoreCase);
+            var healthSince = sameHealth
+                ? (request.CurrentCompass?.HealthStateSince ?? request.CurrentCompass?.UpdatedAt ?? request.ReferenceDate)
+                : request.ReferenceDate;
+            effectiveCompass = planDec.UpdatedCompass with
+            {
+                HealthState = nextHealth,
+                HealthStateSince = healthSince
+            };
+        }
         var narrativeGate = ProgressNarratorGate.Evaluate(
             request.Trigger,
             request.PreviousHealthState,

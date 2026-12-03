@@ -79,6 +79,8 @@ public sealed class SimulationStubLlmClient : ILlmClient
         var compassEl = GetObj(root, "current_compass");
         var prevHealthState = compassEl.HasValue ? GetString(compassEl.Value, "health_state") : null;
         var compassUpdatedAt = compassEl.HasValue ? TryGetDate(compassEl.Value, "updated_at") : null;
+        var compassHealthSince = compassEl.HasValue ? (TryGetDate(compassEl.Value, "health_state_since") ?? compassUpdatedAt) : null;
+        var restingHrDelta = GetDouble(readinessEl, "RestingHrDelta");
 
         var hasBreakHealthClue = HasBreakHealthClue(breakEl);
         var hasIllnessFocus = compassEl.HasValue && (GetString(compassEl.Value, "current_block_focus")?.Contains("post-illness", StringComparison.OrdinalIgnoreCase) ?? false);
@@ -88,18 +90,19 @@ public sealed class SimulationStubLlmClient : ILlmClient
             : 0;
         var requiredCompassRuns = hasExtendedBreak && !isPostSickHoldReentry ? requiredBreakRuns : 2;
 
-        var cleanRunsSinceCompass = compassUpdatedAt.HasValue
-            ? baseChain.Count(b => b.Date >= compassUpdatedAt.Value && !b.IsCompromised && (b.Z1Z2Pct is null or >= 80.0))
+        var cleanRunsSinceCompass = compassHealthSince.HasValue
+            ? baseChain.Count(b => b.Date >= compassHealthSince.Value && !b.IsCompromised && (b.Z1Z2Pct is null or >= 80.0))
             : 0;
 
         var hasRecoveryMessage = ContainsAny(athleteMessage, RecoveryKeywords);
         var hasIllnessMessage = !hasRecoveryMessage && ContainsAny(athleteMessage, IllnessKeywords);
+        var hasAcuteTodayRedFlag = redFlagsCount > 0 && !(hasRecoveryMessage && (restingHrDelta is null or < 2.5));
         string healthState;
-        if (hasIllnessMessage || redFlagsCount > 0)
+        if (hasIllnessMessage || hasAcuteTodayRedFlag)
         {
             healthState = "SickHold";
         }
-        else if (string.Equals(prevHealthState, "SickHold", StringComparison.Ordinal))
+        else if (string.Equals(prevHealthState, "SickHold", StringComparison.Ordinal) || redFlagsCount > 0)
         {
             healthState = "ReEntry";
         }
@@ -391,7 +394,9 @@ public sealed class SimulationStubLlmClient : ILlmClient
             }
             else
             {
-                var preferQualityNow = ((isWatch && !qualityInWatch) || (!isWatch && !qualityInPreview))
+                var forbidLongRunInWatch = isWatch && redFlagsCount > 0;
+                var preferQualityNow = !forbidLongRunInWatch
+                    && ((isWatch && !qualityInWatch) || (!isWatch && !qualityInPreview))
                     && (daysSinceLastQuality is null or >= 3 || !isWatch);
 
                 if (preferQualityNow)
@@ -410,7 +415,7 @@ public sealed class SimulationStubLlmClient : ILlmClient
                 else
                 {
                     var isLastOfWindow = !timeline.Skip(idx + 1).Any(t => t.IsUpsert && (isWatch ? t.Date <= watchCutoff : t.Date > watchCutoff));
-                    var needLongRun = isWatch ? !longRunInWatch : !longRunInPreview;
+                    var needLongRun = !forbidLongRunInWatch && (isWatch ? !longRunInWatch : !longRunInPreview);
                     if (isLastOfWindow && needLongRun)
                     {
                         workout = BuildLongRun(isWatch ? 60 : 65);
@@ -754,6 +759,9 @@ public sealed class SimulationStubLlmClient : ILlmClient
 
     private static long? GetLong(JsonElement parent, string name) =>
         TryGetProp(parent, name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var l) ? l : null;
+
+    private static double? GetDouble(JsonElement? parent, string name) =>
+        parent.HasValue ? GetDouble(parent.Value, name) : null;
 
     private static double? GetDouble(JsonElement parent, string name) =>
         TryGetProp(parent, name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetDouble(out var d) ? d : null;

@@ -35,6 +35,8 @@ public sealed record RollingStimulusLedger
     public required double VolumeMinutesLast14Days { get; init; }
     public double? Rolling14DayZ1Z2Percentage { get; init; }
     public double? Rolling28DayZ1Z2Percentage { get; init; }
+    public int ConsecutiveBuildWeeks { get; init; }
+    public bool DeloadWeekRecommended { get; init; }
 }
 
 public sealed record DatedContextClue
@@ -269,14 +271,14 @@ public static class CoachIntelligenceDossierBuilder
 
         var contextClues = CollectRecentContextClues(projectedRunsDesc, refDate);
         var breakReentry = BuildBreakReentryContext(projectedRunsDesc, contextClues, refDate);
-        var ledger = BuildStimulusLedger(projectedRunsDesc, refDate);
-        var baseChain = BuildBaseChain(projectedRunsDesc, refDate);
-        var qualityChain = BuildQualityChain(projectedRunsDesc, refDate);
         var readiness = BuildReadinessDossier(
             datedWellnessDesc,
             filteredActivitiesUpToRef,
             contextClues,
             refDate);
+        var ledger = BuildStimulusLedger(profile, projectedRunsDesc, readiness.Tsb, refDate);
+        var baseChain = BuildBaseChain(projectedRunsDesc, refDate);
+        var qualityChain = BuildQualityChain(projectedRunsDesc, refDate);
         var completedRunDates = projectedRunsDesc.Select(r => r.Date).ToHashSet();
         var calendar = BuildUpcomingCalendar(
             calendarEvents,
@@ -552,7 +554,11 @@ public static class CoachIntelligenceDossierBuilder
         return $"{left} | {right}";
     }
 
-    private static RollingStimulusLedger BuildStimulusLedger(List<ProjectedRun> runsDesc, DateOnly refDate)
+    private static RollingStimulusLedger BuildStimulusLedger(
+        AthleteProfile profile,
+        List<ProjectedRun> runsDesc,
+        double? currentTsb,
+        DateOnly refDate)
     {
         if (runsDesc.Count == 0)
         {
@@ -637,6 +643,9 @@ public static class CoachIntelligenceDossierBuilder
         double? pct14 = zTot_14 > 0 ? Math.Round((z12_14 / (double)zTot_14) * 100.0, 1, MidpointRounding.ToEven) : null;
         double? pct28 = zTot_28 > 0 ? Math.Round((z12_28 / (double)zTot_28) * 100.0, 1, MidpointRounding.ToEven) : null;
 
+        var consecBuildWeeks = ComputeConsecutiveBuildWeeks(profile, runsDesc, refDate);
+        var deloadRecommended = consecBuildWeeks >= 3 || (currentTsb is <= -15.0);
+
         return new RollingStimulusLedger
         {
             DaysSinceLastRun = daysSinceLastRun,
@@ -650,8 +659,64 @@ public static class CoachIntelligenceDossierBuilder
             VolumeMinutesLast7Days = Math.Round(min7, 1, MidpointRounding.ToEven),
             VolumeMinutesLast14Days = Math.Round(min14, 1, MidpointRounding.ToEven),
             Rolling14DayZ1Z2Percentage = pct14,
-            Rolling28DayZ1Z2Percentage = pct28
+            Rolling28DayZ1Z2Percentage = pct28,
+            ConsecutiveBuildWeeks = consecBuildWeeks,
+            DeloadWeekRecommended = deloadRecommended
         };
+    }
+
+    private static int ComputeConsecutiveBuildWeeks(
+        AthleteProfile profile,
+        List<ProjectedRun> runsDesc,
+        DateOnly refDate)
+    {
+        if (runsDesc.Count == 0)
+        {
+            return 0;
+        }
+
+        var targetRuns = Math.Max(2, profile.TargetRunsPerWeek ?? 3);
+        var minBuildRuns = Math.Max(2, targetRuns - 1);
+        var currentWeekMonday = refDate.AddDays(-(((int)refDate.DayOfWeek + 6) % 7));
+
+        // Inspect up to 6 completed prior ISO weeks + current week (if current week already reached build volume)
+        var weekStarts = new List<DateOnly>(7);
+        for (var w = 6; w >= 1; w--)
+        {
+            weekStarts.Add(currentWeekMonday.AddDays(-7 * w));
+        }
+
+        var currentWeekRuns = runsDesc.Where(r => r.Date >= currentWeekMonday && r.Date <= refDate).ToList();
+        if (currentWeekRuns.Count >= targetRuns || (currentWeekRuns.Count >= minBuildRuns && currentWeekRuns.Sum(r => r.DurationMinutes) >= 105.0))
+        {
+            weekStarts.Add(currentWeekMonday);
+        }
+
+        var streak = 0;
+        double? prevBuildMinutes = null;
+
+        foreach (var monday in weekStarts)
+        {
+            var sunday = monday.AddDays(6);
+            var weekRuns = runsDesc.Where(r => r.Date >= monday && r.Date <= sunday).ToList();
+            var totalMin = weekRuns.Sum(r => r.DurationMinutes);
+
+            var isDeloadDrop = prevBuildMinutes is >= 100.0 && totalMin <= prevBuildMinutes.Value * 0.84;
+            var isBuild = weekRuns.Count >= minBuildRuns && totalMin >= 90.0 && !isDeloadDrop;
+
+            if (isBuild)
+            {
+                streak++;
+                prevBuildMinutes = totalMin;
+            }
+            else
+            {
+                streak = 0;
+                prevBuildMinutes = totalMin >= 90.0 ? totalMin : null;
+            }
+        }
+
+        return streak;
     }
 
     private static List<DatedContextClue> CollectRecentContextClues(List<ProjectedRun> runsDesc, DateOnly refDate)
