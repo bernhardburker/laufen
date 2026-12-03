@@ -82,6 +82,7 @@ public static partial class DashboardHtmlRenderer
         AppendReviewsTableSection(sb, snapshot);
 
         sb.AppendLine("</div>");
+        sb.AppendLine("<div id=\"ptr-indicator\" class=\"ptr-indicator\" aria-live=\"polite\">&#x2193; Zum Aktualisieren ziehen</div>");
         sb.AppendLine("<div id=\"chart-tooltip\" class=\"tooltip\" hidden></div>");
         AppendEmbeddedDataScript(sb, snapshot);
         AppendScript(sb);
@@ -108,6 +109,7 @@ public static partial class DashboardHtmlRenderer
                   --rose: #f43f5e;
                 }
                 * { box-sizing: border-box; margin: 0; padding: 0; }
+                html { overscroll-behavior-y: contain; }
                 body { background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; line-height: 1.5; padding: 24px; overflow-x: clip; }
                 .container { max-width: 1260px; margin: 0 auto; display: flex; flex-direction: column; gap: 22px; }
                 header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
@@ -116,6 +118,11 @@ public static partial class DashboardHtmlRenderer
                 .switch-item { padding: 4px 11px; border-radius: 999px; font-size: 0.78rem; font-weight: 600; text-decoration: none; color: var(--muted); transition: all 0.15s ease; }
                 .switch-item:hover { color: var(--text); }
                 .switch-item.active { background: rgba(56,189,248,0.18); color: var(--cyan); border: 1px solid rgba(56,189,248,0.35); }
+                .reload-btn { display: inline-flex; align-items: center; gap: 5px; }
+                .reload-btn[disabled] { opacity: 0.65; cursor: wait; }
+                .ptr-indicator { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 10px); left: 50%; transform: translate(-50%, -80px); z-index: 10000; background: rgba(15, 23, 42, 0.96); color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 6px 14px; font-size: 0.8rem; font-weight: 600; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); pointer-events: none; opacity: 0; transition: transform 0.18s ease, opacity 0.18s ease, color 0.15s ease, border-color 0.15s ease; }
+                .ptr-indicator.visible { opacity: 1; }
+                .ptr-indicator.ready { color: var(--cyan); border-color: var(--cyan); }
                 .narrative-body { color: var(--muted); display: flex; flex-direction: column; gap: 8px; font-size: 0.94rem; }
                 .narrative-body h3 { font-size: 0.96rem; font-weight: 600; color: var(--cyan); margin: 8px 0 2px; }
                 .narrative-body p { margin: 0; }
@@ -205,6 +212,7 @@ public static partial class DashboardHtmlRenderer
         sb.Append("        <a class=\"switch-item\" id=\"switch-to-python\" href=\"python/\" data-dashboard-slug=\"")
             .Append(Enc(snapshot.DashboardSlug)).AppendLine("\">Python (Legacy)</a>");
         sb.AppendLine("      </nav>");
+        sb.AppendLine("      <button type=\"button\" class=\"btn-small reload-btn\" id=\"btn-reload\" title=\"Seite neu laden\" aria-label=\"Seite neu laden\">&#x21bb; Neu laden</button>");
         sb.Append("      <span class=\"badge ").Append(healthClass).Append("\">Status: ").Append(Enc(healthState)).AppendLine("</span>");
         sb.AppendLine("    </div>");
         sb.AppendLine("  </header>");
@@ -1414,6 +1422,95 @@ public static partial class DashboardHtmlRenderer
                         switchToPython.setAttribute('href', '/' + segs.concat(['python']).join('/') + '/');
                       }
                     }
+                  }
+
+                  var reloadBtn = document.getElementById('btn-reload');
+                  function triggerReload() {
+                    if (reloadBtn) {
+                      reloadBtn.disabled = true;
+                      reloadBtn.textContent = '\u21bb L\u00e4dt\u2026';
+                    }
+                    window.location.reload();
+                  }
+                  if (reloadBtn) {
+                    reloadBtn.addEventListener('click', triggerReload);
+                  }
+
+                  var ptrEl = document.getElementById('ptr-indicator');
+                  if (ptrEl && 'ontouchstart' in window) {
+                    var ptrStartX = 0;
+                    var ptrStartY = 0;
+                    var ptrArmed = false;
+                    var ptrPulling = false;
+                    var ptrReady = false;
+                    var PTR_THRESHOLD = 110;
+
+                    function resetPtr() {
+                      ptrArmed = false;
+                      ptrPulling = false;
+                      ptrReady = false;
+                      ptrEl.classList.remove('visible', 'ready');
+                      ptrEl.style.transform = 'translate(-50%, -80px)';
+                    }
+
+                    document.addEventListener('touchstart', function (e) {
+                      if (e.touches.length !== 1) {
+                        resetPtr();
+                        return;
+                      }
+                      var scrollTop = window.scrollY || document.documentElement.scrollTop || 0;
+                      if (scrollTop > 0) {
+                        ptrArmed = false;
+                        return;
+                      }
+                      ptrStartX = e.touches[0].clientX;
+                      ptrStartY = e.touches[0].clientY;
+                      ptrArmed = true;
+                      ptrPulling = false;
+                      ptrReady = false;
+                    }, { passive: true });
+
+                    document.addEventListener('touchmove', function (e) {
+                      if (!ptrArmed || e.touches.length !== 1) return;
+                      var dx = e.touches[0].clientX - ptrStartX;
+                      var dy = e.touches[0].clientY - ptrStartY;
+                      if (!ptrPulling) {
+                        if (dy <= 0 || Math.abs(dx) > dy) {
+                          ptrArmed = false;
+                          return;
+                        }
+                        var scrollTop = window.scrollY || document.documentElement.scrollTop || 0;
+                        if (dy > 10 && scrollTop <= 0) {
+                          ptrPulling = true;
+                        }
+                      }
+                      if (ptrPulling) {
+                        if (e.cancelable) e.preventDefault();
+                        var offset = Math.min(48, Math.max(0, dy * 0.45) - 20);
+                        ptrReady = dy >= PTR_THRESHOLD;
+                        ptrEl.textContent = ptrReady ? '\u21bb Loslassen zum Neu laden' : '\u2193 Zum Aktualisieren ziehen';
+                        ptrEl.classList.add('visible');
+                        ptrEl.classList.toggle('ready', ptrReady);
+                        ptrEl.style.transform = 'translate(-50%, ' + offset.toFixed(0) + 'px)';
+                      }
+                    }, { passive: false });
+
+                    document.addEventListener('touchend', function () {
+                      if (!ptrPulling) {
+                        ptrArmed = false;
+                        return;
+                      }
+                      if (ptrReady) {
+                        ptrEl.textContent = '\u21bb L\u00e4dt\u2026';
+                        ptrEl.classList.add('visible', 'ready');
+                        ptrEl.style.transform = 'translate(-50%, 16px)';
+                        triggerReload();
+                      } else {
+                        resetPtr();
+                      }
+                    }, { passive: true });
+
+                    document.addEventListener('touchcancel', resetPtr, { passive: true });
                   }
 
                   renderAll();

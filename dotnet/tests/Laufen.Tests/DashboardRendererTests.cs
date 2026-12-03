@@ -93,6 +93,9 @@ public class DashboardRendererTests
         Assert.That(html, Does.Contain("data-range=\"custom\""));
         Assert.That(html, Does.Contain("id=\"zone-filter\""));
         Assert.That(html, Does.Contain("id=\"chart-tooltip\""));
+        Assert.That(html, Does.Contain("id=\"btn-reload\""));
+        Assert.That(html, Does.Contain("id=\"ptr-indicator\""));
+        Assert.That(html, Does.Contain("window.location.reload()"));
         Assert.That(html, Does.Contain("id=\"dashboard-data\""));
         Assert.That(html, Does.Contain("id=\"chart-weekly-volume\""));
         Assert.That(html, Does.Contain("id=\"chart-zone-dist\""));
