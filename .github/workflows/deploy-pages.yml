@@ -75,11 +75,13 @@ jobs:
             cp -rf "$PERSIST_DIR/data/"* data/ 2>/dev/null || true
           fi
 
-      - name: Update incremental run reviews & generate HTML Dashboards
+      - name: Update incremental run reviews & generate Python Legacy Dashboards
         run: |
           ./run review --all || true
+          rm -rf dist dist-python dist-dotnet
           mkdir -p dist
           ./run dashboard --all
+          mv dist dist-python
 
       - name: Set .NET install directory
         run: echo "DOTNET_INSTALL_DIR=$HOME/.dotnet" >> "$GITHUB_ENV"
@@ -89,18 +91,20 @@ jobs:
         with:
           global-json-file: dotnet/global.json
 
-      - name: Generate .NET Shadow Dashboards under dist/dotnet/
+      - name: Generate Primary .NET Dashboards under dist/ (Python Legacy under dist/python/)
         run: |
-          rm -rf dist-dotnet
           dotnet run --project dotnet/src/Laufen.Cli/Laufen.Cli.csproj -c Release -- dashboard --all --state-dir "$HOME/dockerContainer/laufen-dotnet/shadow" || echo "::warning ::.NET dashboard generation reported a warning"
-          mkdir -p dist/dotnet
+          mkdir -p dist/python
           if [ -d "dist-dotnet" ]; then
-            cp -rf dist-dotnet/* dist/dotnet/ 2>/dev/null || true
+            cp -rf dist-dotnet/* dist/ 2>/dev/null || true
           fi
-          if [ ! -f "dist/dotnet/index.html" ] && [ -f "$HOME/dockerContainer/laufen-dotnet/shadow/berni/index.html" ]; then
-            mkdir -p dist/dotnet/berni
-            cp -f "$HOME/dockerContainer/laufen-dotnet/shadow/berni/index.html" dist/dotnet/index.html
-            cp -f "$HOME/dockerContainer/laufen-dotnet/shadow/berni/index.html" dist/dotnet/berni/index.html
+          if [ ! -f "dist/index.html" ] && [ -f "$HOME/dockerContainer/laufen-dotnet/shadow/berni/index.html" ]; then
+            mkdir -p dist/berni
+            cp -f "$HOME/dockerContainer/laufen-dotnet/shadow/berni/index.html" dist/index.html
+            cp -f "$HOME/dockerContainer/laufen-dotnet/shadow/berni/index.html" dist/berni/index.html
+          fi
+          if [ -d "dist-python" ]; then
+            cp -rf dist-python/* dist/python/ 2>/dev/null || true
           fi
 
       - name: Synchronize generated dashboards to local Burkerserver directory

@@ -201,9 +201,9 @@ public static partial class DashboardHtmlRenderer
         sb.AppendLine("    </div>");
         sb.AppendLine("    <div class=\"header-actions\">");
         sb.AppendLine("      <nav class=\"dashboard-switcher\" aria-label=\"Dashboard-Version\">");
-        sb.Append("        <a class=\"switch-item\" id=\"switch-to-python\" href=\"../\" data-dashboard-slug=\"")
-            .Append(Enc(snapshot.DashboardSlug)).AppendLine("\">Python (Live)</a>");
-        sb.AppendLine("        <span class=\"switch-item active\" aria-current=\"page\">.NET (Shadow)</span>");
+        sb.AppendLine("        <span class=\"switch-item active\" aria-current=\"page\">.NET (Live)</span>");
+        sb.Append("        <a class=\"switch-item\" id=\"switch-to-python\" href=\"python/\" data-dashboard-slug=\"")
+            .Append(Enc(snapshot.DashboardSlug)).AppendLine("\">Python (Legacy)</a>");
         sb.AppendLine("      </nav>");
         sb.Append("      <span class=\"badge ").Append(healthClass).Append("\">Status: ").Append(Enc(healthState)).AppendLine("</span>");
         sb.AppendLine("    </div>");
@@ -1402,14 +1402,16 @@ public static partial class DashboardHtmlRenderer
 
                   var switchToPython = document.getElementById('switch-to-python');
                   if (switchToPython) {
+                    var slug = (switchToPython.getAttribute('data-dashboard-slug') || '').trim();
                     if (window.location.protocol === 'file:') {
-                      switchToPython.setAttribute('href', '../index.html');
+                      switchToPython.setAttribute('href', 'python/index.html');
                     } else {
                       var segs = window.location.pathname.replace(/\/index\.html$/, '').split('/').filter(Boolean);
-                      var idx = segs.lastIndexOf('dotnet');
-                      if (idx !== -1) {
-                        var combined = segs.slice(0, idx).concat(segs.slice(idx + 1));
-                        switchToPython.setAttribute('href', combined.length > 0 ? '/' + combined.join('/') + '/' : '/');
+                      if (slug && segs.length > 0 && segs[segs.length - 1] === slug) {
+                        var prefix = segs.slice(0, -1);
+                        switchToPython.setAttribute('href', '/' + prefix.concat(['python', slug]).join('/') + '/');
+                      } else {
+                        switchToPython.setAttribute('href', '/' + segs.concat(['python']).join('/') + '/');
                       }
                     }
                   }

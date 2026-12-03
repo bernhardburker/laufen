@@ -402,8 +402,8 @@ class DashboardGeneratorDriver:
         content = self.output_file.read_text(encoding="utf-8")
         assert "dashboard-switcher" in content
         assert 'id="switchToDotnet"' in content
-        assert "Python (Live)" in content
-        assert ".NET (Shadow)" in content
+        assert ".NET (Live)" in content
+        assert "Python (Legacy)" in content
         assert "{{ DASHBOARD_SLUG }}" not in content
         assert "{{DASHBOARD_SLUG}}" not in content
         assert f'data-dashboard-slug="{self.configured_dashboard_slug}"' in content

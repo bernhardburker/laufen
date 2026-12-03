@@ -45,7 +45,7 @@ public static partial class LaufenCliRunner
                 : AutopilotStateStore.LoadDotNetRunReviews(layout, slug);
             var mergedLocks = ResolveMergedLockedDates(layout, slug, data, parsed.LockedDates);
 
-            var effectiveReviews = dotnetReviews.Count > 0 ? dotnetReviews : data.RunReviews;
+            var effectiveReviews = AutopilotStateStore.MergeRunReviews(data.RunReviews, dotnetReviews);
 
             var snapshot = DashboardSnapshotBuilder.Build(
                 slug,

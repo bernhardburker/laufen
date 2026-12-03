@@ -461,4 +461,34 @@ public static class AutopilotStateStore
 
         return merged;
     }
+
+    /// <summary>
+    /// Merges base historical reviews (e.g. <c>run_reviews.json</c>) with .NET overlay reviews
+    /// (<c>run_reviews_dotnet.json</c>), preserving older runs when .NET only evaluated recent runs.
+    /// </summary>
+    public static IReadOnlyDictionary<string, RunReviewRecord> MergeRunReviews(
+        IReadOnlyDictionary<string, RunReviewRecord> baseReviews,
+        IReadOnlyDictionary<string, RunReviewRecord> overlayReviews)
+    {
+        ArgumentNullException.ThrowIfNull(baseReviews);
+        ArgumentNullException.ThrowIfNull(overlayReviews);
+
+        if (overlayReviews.Count == 0)
+        {
+            return baseReviews;
+        }
+
+        if (baseReviews.Count == 0)
+        {
+            return overlayReviews;
+        }
+
+        var merged = new Dictionary<string, RunReviewRecord>(baseReviews, StringComparer.Ordinal);
+        foreach (var (id, review) in overlayReviews)
+        {
+            merged[id] = review;
+        }
+
+        return merged;
+    }
 }

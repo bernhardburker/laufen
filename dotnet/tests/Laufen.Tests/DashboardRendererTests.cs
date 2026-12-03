@@ -344,8 +344,8 @@ public class DashboardRendererTests
         var renderedHtml = DashboardHtmlRenderer.Render(snapshot);
         Assert.That(renderedHtml, Does.Contain("id=\"switch-to-python\""));
         Assert.That(renderedHtml, Does.Contain("class=\"dashboard-switcher\""));
-        Assert.That(renderedHtml, Does.Contain("Python (Live)"));
-        Assert.That(renderedHtml, Does.Contain(".NET (Shadow)"));
+        Assert.That(renderedHtml, Does.Contain(".NET (Live)"));
+        Assert.That(renderedHtml, Does.Contain("Python (Legacy)"));
         Assert.That(renderedHtml, Does.Contain("<h3>Aktueller Status</h3>"));
         Assert.That(renderedHtml, Does.Contain("<strong>SickHold</strong>"));
         Assert.That(renderedHtml, Does.Contain("<em>ruhiger</em>"));
@@ -390,6 +390,63 @@ public class DashboardRendererTests
             Assert.That(cliHtml, Does.Contain("<strong>SickHold</strong>"));
             Assert.That(cliHtml, Does.Contain("Ruhepuls-Warnung"));
             Assert.That(cliHtml, Does.Contain("id=\"switch-to-python\""));
+        }
+        finally
+        {
+            if (File.Exists(tempHtml))
+            {
+                File.Delete(tempHtml);
+            }
+            if (Directory.Exists(tempStateDir))
+            {
+                Directory.Delete(tempStateDir, recursive: true);
+            }
+        }
+    }
+
+    [Test]
+    public void DashboardCliMergesPartialDotNetRunReviewsWithHistoricalBaseReviews()
+    {
+        var layout = WorkspaceLayout.DiscoverFrom(AppContext.BaseDirectory);
+        var registry = AthleteDataRepository.LoadRegistry(layout);
+        var berni = AthleteDataRepository.LoadAthleteData(layout, registry, "berni");
+        Assert.That(berni.RunReviews.Count, Is.GreaterThan(5));
+
+        var latestReview = berni.RunReviews.Values.OrderByDescending(r => r.Date).First();
+        var partialOverlay = new Dictionary<string, RunReviewRecord>(StringComparer.Ordinal)
+        {
+            [latestReview.Id] = latestReview
+        };
+
+        var tempStateDir = Path.Combine(Path.GetTempPath(), $"laufen-merge-reviews-{Guid.NewGuid():N}");
+        var tempHtml = Path.Combine(Path.GetTempPath(), $"laufen-merge-reviews-{Guid.NewGuid():N}.html");
+        try
+        {
+            Directory.CreateDirectory(tempStateDir);
+            File.WriteAllText(
+                Path.Combine(tempStateDir, "run_reviews_dotnet.json"),
+                JsonSerializer.Serialize(partialOverlay));
+
+            using var outWriter = new StringWriter();
+            using var errWriter = new StringWriter();
+            var exitCode = LaufenCliRunner.Run(
+                [
+                    "dashboard",
+                    "--athlete", "berni",
+                    "--ref-date", "2026-12-01",
+                    "--state-dir", tempStateDir,
+                    "--output", tempHtml,
+                    "--json"
+                ],
+                outWriter,
+                errWriter,
+                AppContext.BaseDirectory);
+
+            Assert.That(exitCode, Is.EqualTo(0), errWriter.ToString());
+            using var doc = JsonDocument.Parse(outWriter.ToString());
+            var snapshot = doc.RootElement.GetProperty("snapshot");
+            var recentReviewsCount = snapshot.GetProperty("recentReviews").GetArrayLength();
+            Assert.That(recentReviewsCount, Is.GreaterThan(5));
         }
         finally
         {

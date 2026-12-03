@@ -144,7 +144,7 @@ public sealed class AutopilotDaemonRunner(IDaemonClock? clock = null)
                 var compass = AutopilotStateStore.LoadBlockCompass(layout, due.AthleteSlug);
                 var latestTrace = AutopilotStateStore.LoadLatestDecisionTrace(layout, due.AthleteSlug);
                 var dotnetReviews = AutopilotStateStore.LoadDotNetRunReviews(layout, due.AthleteSlug);
-                var effectiveReviews = dotnetReviews.Count > 0 ? dotnetReviews : data.RunReviews;
+                var effectiveReviews = AutopilotStateStore.MergeRunReviews(data.RunReviews, dotnetReviews);
                 states.TryGetValue(due.AthleteSlug, out var tgState);
                 var mergedLocks = AutopilotStateStore.MergeUserLockedDates(data.TelegramState, tgState);
 
@@ -354,7 +354,7 @@ public sealed class AutopilotDaemonRunner(IDaemonClock? clock = null)
         var compass = AutopilotStateStore.LoadBlockCompass(layout, slug);
         var latestTrace = AutopilotStateStore.LoadLatestDecisionTrace(layout, slug);
         var dotnetReviews = AutopilotStateStore.LoadDotNetRunReviews(layout, slug);
-        var effectiveReviews = dotnetReviews.Count > 0 ? dotnetReviews : data.RunReviews;
+        var effectiveReviews = AutopilotStateStore.MergeRunReviews(data.RunReviews, dotnetReviews);
         var mergedLocks = AutopilotStateStore.MergeUserLockedDates(data.TelegramState, nextState);
 
         var cycleResult = await orchestrator.RunCycleAsync(new AutopilotCycleRequest
@@ -561,7 +561,7 @@ public sealed class AutopilotDaemonRunner(IDaemonClock? clock = null)
         var mergedActivities = MergeActivities(data.Activities, freshActivities);
         var dotnetReviews = AutopilotStateStore.LoadDotNetRunReviews(layout, slug);
         var updatedReviews = new Dictionary<string, RunReviewRecord>(
-            dotnetReviews.Count > 0 ? dotnetReviews : data.RunReviews,
+            AutopilotStateStore.MergeRunReviews(data.RunReviews, dotnetReviews),
             StringComparer.Ordinal);
         var calendarById = data.CalendarEvents.ToDictionary(e => e.Id);
         var openCycle = data.CoachHistory
@@ -741,7 +741,7 @@ public sealed class AutopilotDaemonRunner(IDaemonClock? clock = null)
         var latestTrace = AutopilotStateStore.LoadLatestDecisionTrace(layout, slug);
         var dotnetReviews = AutopilotStateStore.LoadDotNetRunReviews(layout, slug);
         var mergedLocks = AutopilotStateStore.MergeUserLockedDates(data.TelegramState, effectiveTgState);
-        var effectiveReviews = dotnetReviews.Count > 0 ? dotnetReviews : data.RunReviews;
+        var effectiveReviews = AutopilotStateStore.MergeRunReviews(data.RunReviews, dotnetReviews);
         IReadOnlyList<AutopilotDecisionTraceEntry> traces = latestTrace is not null ? [latestTrace] : [];
 
         var snapshot = DashboardSnapshotBuilder.Build(

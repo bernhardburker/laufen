@@ -1706,8 +1706,8 @@
       </div>
       <div class="header-meta">
         <nav class="dashboard-switcher" aria-label="Dashboard-Version">
-          <span class="switch-item active" aria-current="page">Python (Live)</span>
-          <a class="switch-item" id="switchToDotnet" href="dotnet/" data-dashboard-slug="{{ DASHBOARD_SLUG }}">.NET (Shadow)</a>
+          <a class="switch-item" id="switchToDotnet" href="../" data-dashboard-slug="{{ DASHBOARD_SLUG }}">.NET (Live)</a>
+          <span class="switch-item active" aria-current="page">Python (Legacy)</span>
         </nav>
         <div class="badge">
           <span class="badge-dot"></span>
@@ -3547,16 +3547,14 @@
 
       const switchEl = document.getElementById('switchToDotnet');
       if (switchEl) {
-        const slug = (switchEl.getAttribute('data-dashboard-slug') || '').trim();
         if (window.location.protocol === 'file:') {
-          switchEl.setAttribute('href', 'dotnet/index.html');
+          switchEl.setAttribute('href', '../index.html');
         } else {
           const segs = window.location.pathname.replace(/\/index\.html$/, '').split('/').filter(Boolean);
-          if (slug && segs.length > 0 && segs[segs.length - 1] === slug) {
-            const prefix = segs.slice(0, -1);
-            switchEl.setAttribute('href', '/' + prefix.concat(['dotnet', slug]).join('/') + '/');
-          } else {
-            switchEl.setAttribute('href', '/' + segs.concat(['dotnet']).join('/') + '/');
+          const idx = segs.lastIndexOf('python');
+          if (idx !== -1) {
+            const combined = segs.slice(0, idx).concat(segs.slice(idx + 1));
+            switchEl.setAttribute('href', combined.length > 0 ? '/' + combined.join('/') + '/' : '/');
           }
         }
       }
