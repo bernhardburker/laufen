@@ -87,10 +87,11 @@ jobs:
             cp -rf athletes/* "$PERSIST_DIR/athletes/" 2>/dev/null || true
           fi
 
-      - name: Trigger Dashboard Rebuild
+      - name: Trigger Dashboard Rebuild & .NET Shadow Sync
         if: success()
         env:
           GH_TOKEN: ${{ github.token }}
           ATHLETE: ${{ inputs.athlete }}
         run: |
           gh workflow run deploy-pages.yml -f athlete="$ATHLETE" || echo "::warning ::Failed to trigger deploy-pages.yml"
+          gh workflow run dotnet-shadow-run.yml -f athlete="$ATHLETE" -f provider="agy" -f trigger="post_run" || echo "::warning ::Failed to trigger dotnet-shadow-run.yml"

@@ -14,10 +14,29 @@ on:
         type: string
         default: 'berni'
       provider:
-        description: 'LLM provider (gemini, agy, stub)'
+        description: 'LLM provider (agy, gemini, stub)'
         required: false
         type: string
-        default: 'gemini'
+        default: 'agy'
+      trigger:
+        description: 'Autopilot trigger (morning_sync, post_run, telegram_override)'
+        required: false
+        type: choice
+        options:
+          - morning_sync
+          - post_run
+          - telegram_override
+        default: 'morning_sync'
+      target_date:
+        description: 'Optional target ISO date YYYY-MM-DD'
+        required: false
+        type: string
+        default: ''
+      message:
+        description: 'Optional athlete feedback/override message'
+        required: false
+        type: string
+        default: ''
       force_replan:
         description: 'Bypass anti-churn hysteresis and force planning'
         required: false
@@ -94,7 +113,10 @@ jobs:
       - name: Compute 4-stage reviews and run .NET Autopilot shadow cycle
         env:
           ATHLETE: ${{ inputs.athlete || 'berni' }}
-          PROVIDER: ${{ inputs.provider || 'gemini' }}
+          PROVIDER: ${{ inputs.provider || 'agy' }}
+          TRIGGER: ${{ inputs.trigger || 'morning_sync' }}
+          TARGET_DATE: ${{ inputs.target_date || '' }}
+          ATHLETE_MESSAGE: ${{ inputs.message || '' }}
           FORCE_REPLAN: ${{ inputs.force_replan || false }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
@@ -108,7 +130,13 @@ jobs:
               echo "::warning ::GEMINI_API_KEY is not configured in GitHub Secrets or $PROD_DIR/.env — GeminiApiLlmClient will fall back to agy CLI."
             fi
           fi
-          EXTRA_ARGS=()
+          EXTRA_ARGS=(--trigger "$TRIGGER")
+          if [ -n "$TARGET_DATE" ]; then
+            EXTRA_ARGS+=(--target-date "$TARGET_DATE")
+          fi
+          if [ -n "$ATHLETE_MESSAGE" ]; then
+            EXTRA_ARGS+=(--message "$ATHLETE_MESSAGE")
+          fi
           if [ "$FORCE_REPLAN" = "true" ]; then
             EXTRA_ARGS+=(--force-replan)
           fi
