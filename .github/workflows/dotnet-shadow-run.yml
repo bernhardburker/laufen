@@ -239,3 +239,24 @@ jobs:
         run: |
           gh workflow run deploy-pages.yml \
             -f athlete="$ATHLETE" || echo "::warning ::Failed to trigger deploy-pages.yml"
+
+      - name: 🚨 Notify Telegram on Shadow Run failure
+        if: failure()
+        continue-on-error: true
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          ATHLETE: ${{ inputs.athlete || 'berni' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          TOKEN="${TELEGRAM_BOT_TOKEN:-}"
+          if [ -z "$TOKEN" ] && [ -f "$HOME/dockerContainer/laufen-dotnet/.env" ]; then
+            TOKEN="$(awk -F= '/^[[:space:]]*(export[[:space:]]+)?TELEGRAM_BOT_TOKEN[[:space:]]*=/ { v=$2; gsub(/^["\047[:space:]]+|["\047[:space:]]+$/, "", v); print v; exit }' "$HOME/dockerContainer/laufen-dotnet/.env")"
+          fi
+          CHAT_ID="$(jq -r '.athletes[.default_athlete].telegram_chat_id // empty' athletes/registry.json)"
+          if [ -n "$TOKEN" ] && [ -n "$CHAT_ID" ]; then
+            MSG=$(printf '🚨 GitHub Actions fehlgeschlagen\nWorkflow: %s\nAthlet: %s\n%s' "${GITHUB_WORKFLOW}" "${ATHLETE}" "${RUN_URL}")
+            curl -fsS -X POST "https://api.telegram.org/bot${TOKEN}/sendMessage" \
+              --data-urlencode "chat_id=${CHAT_ID}" \
+              --data-urlencode "text=${MSG}" > /dev/null
+          fi

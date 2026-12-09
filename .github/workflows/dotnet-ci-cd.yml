@@ -59,6 +59,26 @@ jobs:
         run: |
           dotnet run --project dotnet/src/Laufen.Cli/Laufen.Cli.csproj -c Release --no-build -- staging-soak --athlete berni
 
+      - name: 🚨 Notify Telegram on CI failure
+        if: failure()
+        continue-on-error: true
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          TOKEN="${TELEGRAM_BOT_TOKEN:-}"
+          if [ -z "$TOKEN" ] && [ -f "$HOME/dockerContainer/laufen-dotnet/.env" ]; then
+            TOKEN="$(awk -F= '/^[[:space:]]*(export[[:space:]]+)?TELEGRAM_BOT_TOKEN[[:space:]]*=/ { v=$2; gsub(/^["\047[:space:]]+|["\047[:space:]]+$/, "", v); print v; exit }' "$HOME/dockerContainer/laufen-dotnet/.env")"
+          fi
+          CHAT_ID="$(jq -r '.athletes[.default_athlete].telegram_chat_id // empty' athletes/registry.json)"
+          if [ -n "$TOKEN" ] && [ -n "$CHAT_ID" ]; then
+            MSG=$(printf '🚨 GitHub Actions fehlgeschlagen\nWorkflow: %s\nJob: ci\nRef: %s\n%s' "${GITHUB_WORKFLOW}" "${GITHUB_REF_NAME}" "${RUN_URL}")
+            curl -fsS -X POST "https://api.telegram.org/bot${TOKEN}/sendMessage" \
+              --data-urlencode "chat_id=${CHAT_ID}" \
+              --data-urlencode "text=${MSG}" > /dev/null
+          fi
+
   cd:
     name: 🚀 Deploy .NET Base Bundle to Burkerserver
     needs: [ci]
@@ -185,3 +205,23 @@ jobs:
           WORKSPACE_DIR="$HOME/dockerContainer/laufen-dotnet"
           "$WORKSPACE_DIR/bin/Laufen.Cli" --health
           "$WORKSPACE_DIR/bin/Laufen.Cli" athletes --workspace "$WORKSPACE_DIR"
+
+      - name: 🚨 Notify Telegram on CD failure
+        if: failure()
+        continue-on-error: true
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          TOKEN="${TELEGRAM_BOT_TOKEN:-}"
+          if [ -z "$TOKEN" ] && [ -f "$HOME/dockerContainer/laufen-dotnet/.env" ]; then
+            TOKEN="$(awk -F= '/^[[:space:]]*(export[[:space:]]+)?TELEGRAM_BOT_TOKEN[[:space:]]*=/ { v=$2; gsub(/^["\047[:space:]]+|["\047[:space:]]+$/, "", v); print v; exit }' "$HOME/dockerContainer/laufen-dotnet/.env")"
+          fi
+          CHAT_ID="$(jq -r '.athletes[.default_athlete].telegram_chat_id // empty' athletes/registry.json)"
+          if [ -n "$TOKEN" ] && [ -n "$CHAT_ID" ]; then
+            MSG=$(printf '🚨 GitHub Actions fehlgeschlagen\nWorkflow: %s\nJob: cd\nRef: %s\n%s' "${GITHUB_WORKFLOW}" "${GITHUB_REF_NAME}" "${RUN_URL}")
+            curl -fsS -X POST "https://api.telegram.org/bot${TOKEN}/sendMessage" \
+              --data-urlencode "chat_id=${CHAT_ID}" \
+              --data-urlencode "text=${MSG}" > /dev/null
+          fi

@@ -59,10 +59,11 @@ public sealed class IntervalsIcuHttpClient : IIntervalsIcuClient
 {
     private const string DefaultStreamTypes = "time,heartrate,velocity_smooth,cadence,fixed_altitude";
     private static readonly HttpClient SharedHttpClient = new() { Timeout = TimeSpan.FromSeconds(30) };
-    private static readonly JsonSerializerOptions TolerantProfileOptions = new()
+    private static readonly JsonSerializerOptions TolerantApiOptions = new()
     {
         PropertyNameCaseInsensitive = false,
-        UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Skip
+        UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Skip,
+        RespectNullableAnnotations = true
     };
 
     private readonly string _apiKey;
@@ -93,7 +94,7 @@ public sealed class IntervalsIcuHttpClient : IIntervalsIcuClient
             CultureInfo.InvariantCulture,
             $"{_apiBaseUrl}/athlete/{Uri.EscapeDataString(athleteId)}/activities?oldest={oldest:yyyy-MM-dd}&newest={newest:yyyy-MM-dd}");
         var json = await SendAsync(HttpMethod.Get, url, payloadJson: null, cancellationToken).ConfigureAwait(false);
-        return string.IsNullOrWhiteSpace(json) ? [] : StrictJsonLoader.Deserialize<List<IntervalsActivityEntry>>(json);
+        return string.IsNullOrWhiteSpace(json) ? [] : DeserializeApiResponse<List<IntervalsActivityEntry>>(json);
     }
 
     public async Task<ActivityStreamData?> GetActivityStreamAsync(
@@ -113,7 +114,7 @@ public sealed class IntervalsIcuHttpClient : IIntervalsIcuClient
         using var doc = JsonDocument.Parse(json);
         if (doc.RootElement.ValueKind == JsonValueKind.Object)
         {
-            return StrictJsonLoader.Deserialize<ActivityStreamData>(json);
+            return DeserializeApiResponse<ActivityStreamData>(json);
         }
 
         if (doc.RootElement.ValueKind != JsonValueKind.Array)
@@ -192,11 +193,11 @@ public sealed class IntervalsIcuHttpClient : IIntervalsIcuClient
         var trimmed = json.TrimStart();
         if (trimmed.StartsWith('{'))
         {
-            var single = StrictJsonLoader.Deserialize<IntervalsWellnessEntry>(json);
+            var single = DeserializeApiResponse<IntervalsWellnessEntry>(json);
             return [single];
         }
 
-        return StrictJsonLoader.Deserialize<List<IntervalsWellnessEntry>>(json);
+        return DeserializeApiResponse<List<IntervalsWellnessEntry>>(json);
     }
 
     public async Task<IReadOnlyList<CalendarEventEntry>> GetCalendarEventsAsync(
@@ -210,7 +211,7 @@ public sealed class IntervalsIcuHttpClient : IIntervalsIcuClient
             CultureInfo.InvariantCulture,
             $"{_apiBaseUrl}/athlete/{Uri.EscapeDataString(athleteId)}/events?oldest={oldest:yyyy-MM-dd}&newest={newest:yyyy-MM-dd}");
         var json = await SendAsync(HttpMethod.Get, url, payloadJson: null, cancellationToken).ConfigureAwait(false);
-        return string.IsNullOrWhiteSpace(json) ? [] : StrictJsonLoader.Deserialize<List<CalendarEventEntry>>(json);
+        return string.IsNullOrWhiteSpace(json) ? [] : DeserializeApiResponse<List<CalendarEventEntry>>(json);
     }
 
     public async Task<CalendarEventEntry> CreateCalendarEventAsync(
@@ -226,7 +227,7 @@ public sealed class IntervalsIcuHttpClient : IIntervalsIcuClient
             $"{_apiBaseUrl}/athlete/{Uri.EscapeDataString(athleteId)}/events");
         var payloadJson = JsonSerializer.Serialize(request);
         var body = await SendAsync(HttpMethod.Post, url, payloadJson, cancellationToken).ConfigureAwait(false);
-        return StrictJsonLoader.Deserialize<CalendarEventEntry>(body);
+        return DeserializeApiResponse<CalendarEventEntry>(body);
     }
 
     public async Task<bool> DeleteCalendarEventAsync(
@@ -267,8 +268,7 @@ public sealed class IntervalsIcuHttpClient : IIntervalsIcuClient
             CultureInfo.InvariantCulture,
             $"{_apiBaseUrl}/athlete/{Uri.EscapeDataString(athleteId.Trim())}");
         var body = await SendAsync(HttpMethod.Get, url, payloadJson: null, cancellationToken).ConfigureAwait(false);
-        return JsonSerializer.Deserialize<IntervalsAthleteProfileDto>(body, TolerantProfileOptions)
-            ?? throw new JsonException("Deserialized Intervals.icu athlete profile resulted in null.");
+        return DeserializeApiResponse<IntervalsAthleteProfileDto>(body);
     }
 
     public async Task<IntervalsActivityEntry> UpdateActivityNoteAsync(
@@ -286,8 +286,12 @@ public sealed class IntervalsIcuHttpClient : IIntervalsIcuClient
             $"{_apiBaseUrl}/activity/{Uri.EscapeDataString(activityId.Trim())}");
         var payloadJson = JsonSerializer.Serialize(request);
         var body = await SendAsync(HttpMethod.Put, url, payloadJson, cancellationToken).ConfigureAwait(false);
-        return StrictJsonLoader.Deserialize<IntervalsActivityEntry>(body);
+        return DeserializeApiResponse<IntervalsActivityEntry>(body);
     }
+
+    private static T DeserializeApiResponse<T>(string json) =>
+        JsonSerializer.Deserialize<T>(json, TolerantApiOptions)
+        ?? throw new JsonException($"Deserialized Intervals.icu API JSON for '{typeof(T).Name}' resulted in null.");
 
     private async Task<string> SendAsync(
         HttpMethod method,

@@ -260,6 +260,24 @@ public sealed record WorkoutStep
     [JsonPropertyName("hr")]
     public WorkoutStepTarget? Hr { get; init; }
 
+    [JsonPropertyName("power")]
+    public WorkoutStepTarget? Power { get; init; }
+
+    [JsonPropertyName("pace")]
+    public WorkoutStepTarget? Pace { get; init; }
+
+    [JsonPropertyName("cadence")]
+    public WorkoutStepTarget? Cadence { get; init; }
+
+    [JsonPropertyName("rpe")]
+    public JsonElement? Rpe { get; init; }
+
+    [JsonPropertyName("ramp")]
+    public bool? Ramp { get; init; }
+
+    [JsonPropertyName("intensity")]
+    public string? Intensity { get; init; }
+
     [JsonPropertyName("steps")]
     public IReadOnlyList<WorkoutStep>? Steps { get; init; }
 }

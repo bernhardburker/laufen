@@ -565,6 +565,9 @@ public sealed record IntervalsActivityEntry
 
     [JsonPropertyName("athlete_note")]
     public string? AthleteNote { get; init; }
+
+    [JsonPropertyName("strength")]
+    public JsonElement? Strength { get; init; }
 }
 
 /// <summary>

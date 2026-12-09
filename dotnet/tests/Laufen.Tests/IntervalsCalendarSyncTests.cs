@@ -363,6 +363,86 @@ public class IntervalsCalendarSyncTests
         Assert.That(liveResult.ResultingAutoEventIds, Is.EqualTo(new long[] { 1001, 5001 }));
     }
 
+    [Test]
+    public async Task IntervalsIcuHttpClientToleratesUnmappedApiFieldsAndPowerWorkoutSteps()
+    {
+        using var handler = new MockHttpMessageHandler(req =>
+        {
+            var path = req.RequestUri!.AbsolutePath;
+            if (req.Method == HttpMethod.Get && path.EndsWith("/activities", StringComparison.Ordinal))
+            {
+                const string activitiesJson = """
+                    [
+                      {
+                        "id": "i999",
+                        "icu_athlete_id": "i771119",
+                        "source": "GARMIN_CONNECT",
+                        "start_date_local": "2026-12-08T07:00:00",
+                        "type": "Run",
+                        "strength": 12.5,
+                        "brand_new_intervals_field": { "nested": true }
+                      }
+                    ]
+                    """;
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(activitiesJson, Encoding.UTF8, "application/json")
+                };
+            }
+
+            if (req.Method == HttpMethod.Post && path.EndsWith("/events", StringComparison.Ordinal))
+            {
+                const string eventJson = """
+                    {
+                      "id": 6001,
+                      "athlete_id": "i771119",
+                      "category": "WORKOUT",
+                      "start_date_local": "2026-12-10T07:00:00",
+                      "name": "ReEntry Easy Run",
+                      "external_id": "laufen-auto-2026-12-10",
+                      "future_unmapped_event_field": "ok",
+                      "workout_doc": {
+                        "steps": [
+                          {
+                            "duration": 1800,
+                            "hr": { "units": "hr_zone", "start": 1, "end": 2 },
+                            "power": { "units": "power_zone", "start": 1, "end": 2 },
+                            "future_step_field": 42
+                          }
+                        ]
+                      }
+                    }
+                    """;
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(eventJson, Encoding.UTF8, "application/json")
+                };
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        using var httpClient = new HttpClient(handler);
+        var client = new IntervalsIcuHttpClient("secret-key", "https://intervals.icu/api/v1", httpClient);
+
+        var activities = await client.GetActivitiesAsync("i771119", new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 10));
+        Assert.That(activities, Has.Count.EqualTo(1));
+        Assert.That(activities[0].Id, Is.EqualTo("i999"));
+        Assert.That(activities[0].Strength, Is.Not.Null);
+
+        var created = await client.CreateCalendarEventAsync(
+            "i771119",
+            new IntervalsCalendarEventUpsertRequest
+            {
+                StartDateLocal = "2026-12-10T07:00:00",
+                Name = "ReEntry Easy Run",
+                Description = "Main Set\n- 30m Z1-Z2 HR\n",
+                ExternalId = "laufen-auto-2026-12-10"
+            });
+        Assert.That(created.Id, Is.EqualTo(6001));
+        Assert.That(created.WorkoutDoc?.Steps?[0].Power?.Units, Is.EqualTo("power_zone"));
+    }
+
     private sealed class MockHttpMessageHandler(Func<HttpRequestMessage, HttpResponseMessage> handler)
         : HttpMessageHandler
     {

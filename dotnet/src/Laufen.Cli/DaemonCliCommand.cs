@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Laufen.Domain;
 using Laufen.Infrastructure;
@@ -86,7 +87,7 @@ public static partial class LaufenCliRunner
             MaxValidationRetries = parsed.Retries
         };
 
-        var runner = new AutopilotDaemonRunner(clock);
+        var runner = new AutopilotDaemonRunner(clock, stderr);
 
         if (parsed.Once || effectiveDryRun)
         {
@@ -144,6 +145,12 @@ public static partial class LaufenCliRunner
         {
             // Clean shutdown via SIGINT / SIGTERM
         }
+        catch (Exception ex)
+        {
+            stderr.WriteLine(string.Create(CultureInfo.InvariantCulture, $"[{clock.NowLocal:yyyy-MM-dd HH:mm:ss zzz}] [FATAL] Autopilot daemon crashed: {ex}"));
+            TrySendFatalCrashAlert(registry, config, telegramClient, clock.NowLocal, ex, stderr);
+            return 1;
+        }
         finally
         {
             Console.CancelKeyPress -= OnCancel;
@@ -151,5 +158,50 @@ public static partial class LaufenCliRunner
         }
 
         return 0;
+    }
+
+    private static void TrySendFatalCrashAlert(
+        AthleteRegistry registry,
+        DaemonRuntimeConfig config,
+        ITelegramBotClient? telegramClient,
+        DateTimeOffset nowLocal,
+        Exception ex,
+        TextWriter stderr)
+    {
+        if (config.DryRun || !config.SendTelegram || telegramClient is null)
+        {
+            return;
+        }
+
+        if (!registry.Athletes.TryGetValue(registry.DefaultAthlete, out var adminEntry)
+            || string.IsNullOrWhiteSpace(adminEntry.TelegramChatId))
+        {
+            return;
+        }
+
+        var permission = StagingSafetyGuard.EvaluateWritePermission(
+            registry.DefaultAthlete,
+            adminEntry,
+            config.AllowProductionWrite);
+        if (!permission.Allowed)
+        {
+            return;
+        }
+
+        try
+        {
+            var detail = ex.Message.Length > 500 ? ex.Message[..497] + "..." : ex.Message;
+            telegramClient.SendMessageAsync(new TelegramOutgoingMessage
+            {
+                ChatId = adminEntry.TelegramChatId,
+                Text = string.Create(CultureInfo.InvariantCulture, $"🚨 Laufen-Autopilot Daemon abgestürzt ({nowLocal:yyyy-MM-dd HH:mm})\n• {ex.GetType().Name}: {detail}"),
+                MessageKind = "daemon_fatal_alert",
+                TargetDate = DateOnly.FromDateTime(nowLocal.DateTime)
+            }).GetAwaiter().GetResult();
+        }
+        catch (Exception alertEx)
+        {
+            stderr.WriteLine(string.Create(CultureInfo.InvariantCulture, $"[{nowLocal:yyyy-MM-dd HH:mm:ss zzz}] [ERROR] Failed to send fatal crash Telegram alert: {alertEx.Message}"));
+        }
     }
 }

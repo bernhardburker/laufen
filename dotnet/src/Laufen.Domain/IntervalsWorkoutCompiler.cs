@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Laufen.Domain;
 
@@ -12,7 +13,7 @@ public sealed record CompiledWorkout(
 /// <summary>
 /// Deterministically compiles validated <see cref="WorkoutDefinition"/> ASTs into Intervals.icu step DSL.
 /// </summary>
-public static class IntervalsWorkoutCompiler
+public static partial class IntervalsWorkoutCompiler
 {
     public static CompiledWorkout Compile(WorkoutDefinition workout)
     {
@@ -139,8 +140,25 @@ public static class IntervalsWorkoutCompiler
         return $"- {dur} {target}{cue}";
     }
 
-    private static string FormatCue(string? cue) =>
-        string.IsNullOrWhiteSpace(cue) ? string.Empty : $" \"{cue.Trim()}\"";
+    private static string FormatCue(string? cue)
+    {
+        if (string.IsNullOrWhiteSpace(cue))
+        {
+            return string.Empty;
+        }
+
+        // Prevent Intervals.icu's DSL parser from misinterpreting zone tokens (e.g. "Z1-Z2" or "Z2")
+        // inside quoted step cues as secondary power-zone targets.
+        var sanitized = ZoneRangeInCueRegex().Replace(cue.Trim(), "Zone $1-$2");
+        sanitized = SingleZoneInCueRegex().Replace(sanitized, "Zone $1");
+        return $" \"{sanitized}\"";
+    }
+
+    [GeneratedRegex(@"\b[Zz]([1-5])\s*-\s*[Zz]?([1-5])\b", RegexOptions.CultureInvariant)]
+    private static partial Regex ZoneRangeInCueRegex();
+
+    [GeneratedRegex(@"\b[Zz]([1-5])\b", RegexOptions.CultureInvariant)]
+    private static partial Regex SingleZoneInCueRegex();
 
     private static string FormatPace(int secondsPerKm) =>
         string.Create(CultureInfo.InvariantCulture, $"{secondsPerKm / 60:D2}:{secondsPerKm % 60:D2}");

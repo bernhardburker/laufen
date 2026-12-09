@@ -464,4 +464,25 @@ public class WorkoutAstAndCompilerTests
         var unknownFieldJson = validJson.Replace("\"action\": \"single_workout\"", "\"extra_drift\": 1, \"action\": \"single_workout\"", StringComparison.Ordinal);
         Assert.Throws<JsonException>(() => StrictJsonLoader.Deserialize<CoachPlanDecision>(unknownFieldJson));
     }
+
+    [Test]
+    public void CompilerSanitizesZoneTokensInsideStepCuesToAvoidPowerZoneMisparsing()
+    {
+        var workout = new WorkoutDefinition
+        {
+            Title = "ReEntry Easy Run (45m Z1-Z2)",
+            SessionType = "easy_run",
+            Steps =
+            [
+                new() { Kind = "warmup", DurationSeconds = 600, Target = HrZone(1, 2), Cue = "Locker in Z1-Z2 anlaufen" },
+                new() { Kind = "steady", DurationSeconds = 1800, Target = HrZone(1, 2), Cue = "Gleichmäßig in Z2 bleiben, nicht in Z3 driften" },
+                new() { Kind = "cooldown", DurationSeconds = 300, Target = HrZone(1), Cue = "Zügig auslaufen in Z1" }
+            ]
+        };
+
+        var compiled = IntervalsWorkoutCompiler.Compile(workout);
+        Assert.That(compiled.DslText, Does.Contain("- 10m Z1-Z2 HR \"Locker in Zone 1-2 anlaufen\""));
+        Assert.That(compiled.DslText, Does.Contain("- 30m Z1-Z2 HR \"Gleichmäßig in Zone 2 bleiben, nicht in Zone 3 driften\""));
+        Assert.That(compiled.DslText, Does.Contain("- 5m Z1 HR \"Zügig auslaufen in Zone 1\""));
+    }
 }

@@ -441,6 +441,8 @@ public class AutopilotDaemonTests
         public Dictionary<string, IReadOnlyList<CalendarEventEntry>> CalendarByAthleteId { get; } = new(StringComparer.Ordinal);
         public int WellnessCalls { get; private set; }
         public int CalendarReadCalls { get; private set; }
+        public int CalendarCreateCalls { get; private set; }
+        public int CalendarDeleteCalls { get; private set; }
 
         public Task<IReadOnlyList<IntervalsActivityEntry>> GetActivitiesAsync(
             string athleteId,
@@ -481,8 +483,10 @@ public class AutopilotDaemonTests
         public Task<CalendarEventEntry> CreateCalendarEventAsync(
             string athleteId,
             IntervalsCalendarEventUpsertRequest request,
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult(new CalendarEventEntry
+            CancellationToken cancellationToken = default)
+        {
+            CalendarCreateCalls++;
+            return Task.FromResult(new CalendarEventEntry
             {
                 Id = ++_nextEventId,
                 AthleteId = athleteId,
@@ -492,9 +496,13 @@ public class AutopilotDaemonTests
                 Description = request.Description,
                 ExternalId = request.ExternalId
             });
+        }
 
-        public Task<bool> DeleteCalendarEventAsync(string athleteId, long eventId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(true);
+        public Task<bool> DeleteCalendarEventAsync(string athleteId, long eventId, CancellationToken cancellationToken = default)
+        {
+            CalendarDeleteCalls++;
+            return Task.FromResult(true);
+        }
 
         public Task<IntervalsAthleteProfileDto> GetAthleteProfileAsync(string athleteId, CancellationToken cancellationToken = default) =>
             Task.FromResult(new IntervalsAthleteProfileDto { Id = athleteId, Name = "Fake" });
@@ -508,5 +516,135 @@ public class AutopilotDaemonTests
                 Source = "GARMIN_CONNECT",
                 StartDateLocal = DateTime.UtcNow
             });
+    }
+
+    [Test]
+    public async Task MorningBriefingSkipsCalendarWritesWhenPreCycleTelemetrySyncFails()
+    {
+        var tempRoot = CreateTempMultiAthleteWorkspace();
+        try
+        {
+            var layout = WorkspaceLayout.FromRoot(tempRoot);
+            var now = new DateTimeOffset(2026, 11, 25, 7, 0, 0, TimeSpan.Zero);
+            var runner = new AutopilotDaemonRunner(new FixedDaemonClock(now));
+
+            AutopilotStateStore.SaveDotNetTelegramState(layout, "berni", new TelegramStateRecord
+            {
+                LastBriefingDate = "2026-11-24",
+                LastActivitiesPollTs = now.ToUnixTimeSeconds()
+            });
+            AutopilotStateStore.SaveDotNetTelegramState(layout, "berni-test", new TelegramStateRecord
+            {
+                LastBriefingDate = "2026-11-25",
+                LastActivitiesPollTs = now.ToUnixTimeSeconds()
+            });
+
+            var fakeIntervals = new FakeIntervalsClient
+            {
+                FailActivitiesForAthleteId = "i697752"
+            };
+
+            var tick = await runner.RunSingleTickAsync(
+                layout,
+                new DaemonRuntimeConfig
+                {
+                    DryRun = false,
+                    ApplyCalendar = true,
+                    SendTelegram = false,
+                    AllowProductionWrite = true,
+                    RebuildDashboardOnChange = false
+                },
+                telegramClient: null,
+                fakeIntervals,
+                new SimulationStubLlmClient(),
+                new NarrativeStubLlmClient());
+
+            Assert.That(tick.MorningBriefingsTriggered, Is.EqualTo(1));
+            Assert.That(fakeIntervals.CalendarCreateCalls, Is.EqualTo(0));
+            Assert.That(fakeIntervals.CalendarDeleteCalls, Is.EqualTo(0));
+            Assert.That(tick.Errors.Any(e => e.Contains("fail-closed guard", StringComparison.OrdinalIgnoreCase)), Is.True);
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+            {
+                Directory.Delete(tempRoot, recursive: true);
+            }
+        }
+    }
+
+    [Test]
+    public async Task DaemonLogsErrorsAndSendsRateLimitedTelegramErrorAlerts()
+    {
+        var tempRoot = CreateTempMultiAthleteWorkspace();
+        try
+        {
+            var layout = WorkspaceLayout.FromRoot(tempRoot);
+            var clock = new MutableDaemonClock(new DateTimeOffset(2026, 11, 25, 10, 0, 0, TimeSpan.Zero));
+            using var errorLog = new StringWriter();
+            var runner = new AutopilotDaemonRunner(clock, errorLog, TimeSpan.FromMinutes(60));
+
+            var seededState = new TelegramStateRecord
+            {
+                LastBriefingDate = "2026-11-25",
+                LastDispatchedBriefingDate = "2026-11-25",
+                LastActivitiesPollTs = clock.NowLocal.AddMinutes(-15).ToUnixTimeSeconds()
+            };
+            AutopilotStateStore.SaveDotNetTelegramState(layout, "berni", seededState);
+            AutopilotStateStore.SaveDotNetTelegramState(layout, "berni-test", seededState);
+
+            var tgFake = new FakeTelegramClient([]);
+            var failingIntervals = new FakeIntervalsClient
+            {
+                FailActivitiesForAthleteId = "i697752"
+            };
+            var config = new DaemonRuntimeConfig
+            {
+                DryRun = false,
+                ApplyCalendar = false,
+                SendTelegram = true,
+                AllowProductionWrite = true,
+                RebuildDashboardOnChange = false,
+                ActivityPollIntervalMinutes = 10
+            };
+
+            // Tick 1 (t=0): error logged + 1 Telegram alert sent
+            var tick1 = await runner.RunSingleTickAsync(
+                layout, config, tgFake, failingIntervals, new SimulationStubLlmClient(), new NarrativeStubLlmClient());
+            Assert.That(tick1.Errors, Has.Count.EqualTo(1));
+            Assert.That(errorLog.ToString(), Does.Contain("Activity poll for 'berni' failed"));
+            var alerts1 = tgFake.SentMessages.Where(m => m.MessageKind == "daemon_error_alert").ToList();
+            Assert.That(alerts1, Has.Count.EqualTo(1));
+            Assert.That(alerts1[0].ChatId, Is.EqualTo("157754568"));
+            Assert.That(alerts1[0].Text, Does.Contain("Laufen-Autopilot Fehler"));
+
+            // Tick 2 (t=+15m, within 60m cooldown): error logged again, but NO duplicate Telegram alert
+            clock.NowLocal = clock.NowLocal.AddMinutes(15);
+            var tick2 = await runner.RunSingleTickAsync(
+                layout, config, tgFake, failingIntervals, new SimulationStubLlmClient(), new NarrativeStubLlmClient());
+            Assert.That(tick2.Errors, Has.Count.EqualTo(1));
+            var alerts2 = tgFake.SentMessages.Where(m => m.MessageKind == "daemon_error_alert").ToList();
+            Assert.That(alerts2, Has.Count.EqualTo(1));
+
+            // Tick 3 (t=+65m, past 60m cooldown): second Telegram alert IS sent
+            clock.NowLocal = clock.NowLocal.AddMinutes(50);
+            var tick3 = await runner.RunSingleTickAsync(
+                layout, config, tgFake, failingIntervals, new SimulationStubLlmClient(), new NarrativeStubLlmClient());
+            Assert.That(tick3.Errors, Has.Count.EqualTo(1));
+            var alerts3 = tgFake.SentMessages.Where(m => m.MessageKind == "daemon_error_alert").ToList();
+            Assert.That(alerts3, Has.Count.EqualTo(2));
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+            {
+                Directory.Delete(tempRoot, recursive: true);
+            }
+        }
+    }
+
+    private sealed class MutableDaemonClock(DateTimeOffset initial) : IDaemonClock
+    {
+        public DateTimeOffset NowLocal { get; set; } = initial;
     }
 }

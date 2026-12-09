@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Laufen.Domain;
@@ -24,7 +25,10 @@ public sealed class FixedDaemonClock(DateTimeOffset fixedNowLocal) : IDaemonCloc
 /// Fault-isolated background worker orchestrating Telegram long-polling callbacks/overrides,
 /// scheduled morning/evening briefings, 10-minute post-run activity polling, and shadow HTML rebuilds.
 /// </summary>
-public sealed class AutopilotDaemonRunner(IDaemonClock? clock = null)
+public sealed class AutopilotDaemonRunner(
+    IDaemonClock? clock = null,
+    TextWriter? errorLog = null,
+    TimeSpan? errorAlertCooldown = null)
 {
     private static readonly JsonSerializerOptions CompactJsonOptions = new()
     {
@@ -38,6 +42,9 @@ public sealed class AutopilotDaemonRunner(IDaemonClock? clock = null)
     };
 
     private readonly IDaemonClock _clock = clock ?? SystemDaemonClock.Instance;
+    private readonly TextWriter _errorLog = errorLog ?? TextWriter.Null;
+    private readonly TimeSpan _errorAlertCooldown = errorAlertCooldown ?? TimeSpan.FromMinutes(60);
+    private readonly Dictionary<string, DateTimeOffset> _lastAlertSentBySignature = new(StringComparer.Ordinal);
 
     public async Task<DaemonTickSummary> RunSingleTickAsync(
         WorkspaceLayout layout,
@@ -146,6 +153,7 @@ public sealed class AutopilotDaemonRunner(IDaemonClock? clock = null)
                     ? due.ReferenceDate.AddDays(1)
                     : due.ReferenceDate;
                 var entry = registry.Athletes[due.AthleteSlug];
+                var liveTelemetrySynced = true;
                 if (!config.DryRun && intervalsClient is not null)
                 {
                     try
@@ -168,6 +176,7 @@ public sealed class AutopilotDaemonRunner(IDaemonClock? clock = null)
                     }
                     catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException && !cancellationToken.IsCancellationRequested)
                     {
+                        liveTelemetrySynced = false;
                         errors.Add($"Telemetry sync before {due.ActionKind} for '{due.AthleteSlug}' failed (using cached data): {ex.Message}");
                     }
                 }
@@ -226,6 +235,8 @@ public sealed class AutopilotDaemonRunner(IDaemonClock? clock = null)
                         due.ReferenceDate,
                         targetDate,
                         due.ActionKind == DaemonScheduledActionKind.EveningPreview,
+                        liveTelemetrySynced,
+                        errors,
                         config,
                         telegramClient,
                         intervalsClient,
@@ -275,6 +286,18 @@ public sealed class AutopilotDaemonRunner(IDaemonClock? clock = null)
                     errors.Add($"Activity poll for '{due.AthleteSlug}' failed: {ex.Message}");
                 }
             }
+        }
+
+        if (errors.Count > 0)
+        {
+            await ReportTickErrorsAsync(
+                registry,
+                errors,
+                nowLocal,
+                today,
+                config,
+                telegramClient,
+                cancellationToken).ConfigureAwait(false);
         }
 
         return new DaemonTickSummary
@@ -439,13 +462,20 @@ public sealed class AutopilotDaemonRunner(IDaemonClock? clock = null)
                     config.AllowProductionWrite,
                     cancellationToken).ConfigureAwait(false);
 
-                if (syncExec.Applied && cycleResult.UpdatedCompass is not null)
+                var hasCalendarMutations = syncExec.Applied
+                    || syncExec.CreatedEventIds.Count > 0
+                    || syncExec.DeletedEventIds.Count > 0;
+                if (hasCalendarMutations)
                 {
-                    AutopilotStateStore.SaveBlockCompass(layout, slug, cycleResult.UpdatedCompass with
+                    if (cycleResult.UpdatedCompass is not null)
                     {
-                        UpdatedAt = today,
-                        AutoEventIds = syncExec.ResultingAutoEventIds
-                    });
+                        AutopilotStateStore.SaveBlockCompass(layout, slug, cycleResult.UpdatedCompass with
+                        {
+                            UpdatedAt = today,
+                            AutoEventIds = syncExec.ResultingAutoEventIds
+                        });
+                    }
+
                     await RefreshCalendarEventsOnDiskAsync(layout, slug, entry.IntervalsId, today, intervalsClient, cancellationToken).ConfigureAwait(false);
                 }
             }
@@ -485,6 +515,8 @@ public sealed class AutopilotDaemonRunner(IDaemonClock? clock = null)
         DateOnly refDate,
         DateOnly targetDate,
         bool isEveningPreview,
+        bool allowCalendarWrite,
+        List<string> errors,
         DaemonRuntimeConfig config,
         ITelegramBotClient? telegramClient,
         IIntervalsIcuClient? intervalsClient,
@@ -504,21 +536,40 @@ public sealed class AutopilotDaemonRunner(IDaemonClock? clock = null)
 
         if (config.ApplyCalendar && intervalsClient is not null && cycleResult.CalendarSyncPlan is not null)
         {
-            var syncExec = await IntervalsCalendarSyncExecutor.ExecuteAsync(
-                cycleResult.CalendarSyncPlan,
-                entry,
-                intervalsClient,
-                config.AllowProductionWrite,
-                cancellationToken).ConfigureAwait(false);
-
-            if (syncExec.Applied && cycleResult.UpdatedCompass is not null)
+            if (!allowCalendarWrite)
             {
-                AutopilotStateStore.SaveBlockCompass(layout, slug, cycleResult.UpdatedCompass with
+                errors.Add($"Skipped live calendar apply for '{slug}': pre-cycle live telemetry/calendar sync failed (fail-closed guard prevents duplicating events against stale cache).");
+            }
+            else
+            {
+                var syncExec = await IntervalsCalendarSyncExecutor.ExecuteAsync(
+                    cycleResult.CalendarSyncPlan,
+                    entry,
+                    intervalsClient,
+                    config.AllowProductionWrite,
+                    cancellationToken).ConfigureAwait(false);
+
+                foreach (var syncErr in syncExec.Errors)
                 {
-                    UpdatedAt = refDate,
-                    AutoEventIds = syncExec.ResultingAutoEventIds
-                });
-                await RefreshCalendarEventsOnDiskAsync(layout, slug, entry.IntervalsId, refDate, intervalsClient, cancellationToken).ConfigureAwait(false);
+                    errors.Add($"Calendar sync error for '{slug}': {syncErr}");
+                }
+
+                var hasCalendarMutations = syncExec.Applied
+                    || syncExec.CreatedEventIds.Count > 0
+                    || syncExec.DeletedEventIds.Count > 0;
+                if (hasCalendarMutations)
+                {
+                    if (cycleResult.UpdatedCompass is not null)
+                    {
+                        AutopilotStateStore.SaveBlockCompass(layout, slug, cycleResult.UpdatedCompass with
+                        {
+                            UpdatedAt = refDate,
+                            AutoEventIds = syncExec.ResultingAutoEventIds
+                        });
+                    }
+
+                    await RefreshCalendarEventsOnDiskAsync(layout, slug, entry.IntervalsId, refDate, intervalsClient, cancellationToken).ConfigureAwait(false);
+                }
             }
         }
 
@@ -698,13 +749,20 @@ public sealed class AutopilotDaemonRunner(IDaemonClock? clock = null)
                     intervalsClient,
                     config.AllowProductionWrite,
                     cancellationToken).ConfigureAwait(false);
-                if (syncExec.Applied && cycleResult.UpdatedCompass is not null)
+                var hasCalendarMutations = syncExec.Applied
+                    || syncExec.CreatedEventIds.Count > 0
+                    || syncExec.DeletedEventIds.Count > 0;
+                if (hasCalendarMutations)
                 {
-                    AutopilotStateStore.SaveBlockCompass(layout, slug, cycleResult.UpdatedCompass with
+                    if (cycleResult.UpdatedCompass is not null)
                     {
-                        UpdatedAt = refDate,
-                        AutoEventIds = syncExec.ResultingAutoEventIds
-                    });
+                        AutopilotStateStore.SaveBlockCompass(layout, slug, cycleResult.UpdatedCompass with
+                        {
+                            UpdatedAt = refDate,
+                            AutoEventIds = syncExec.ResultingAutoEventIds
+                        });
+                    }
+
                     await RefreshCalendarEventsOnDiskAsync(layout, slug, entry.IntervalsId, refDate, intervalsClient, cancellationToken).ConfigureAwait(false);
                 }
             }
@@ -842,5 +900,111 @@ public sealed class AutopilotDaemonRunner(IDaemonClock? clock = null)
             var rootIndex = Path.Combine(layout.RootDirectory, "dist-dotnet", "index.html");
             File.WriteAllText(rootIndex, html, utf8NoBom);
         }
+    }
+
+    private async Task ReportTickErrorsAsync(
+        AthleteRegistry registry,
+        IReadOnlyList<string> errors,
+        DateTimeOffset nowLocal,
+        DateOnly today,
+        DaemonRuntimeConfig config,
+        ITelegramBotClient? telegramClient,
+        CancellationToken cancellationToken)
+    {
+        foreach (var err in errors)
+        {
+            _errorLog.WriteLine(string.Create(CultureInfo.InvariantCulture, $"[{nowLocal:yyyy-MM-dd HH:mm:ss zzz}] [ERROR] {err}"));
+        }
+
+        if (config.DryRun || !config.SendTelegram || telegramClient is null)
+        {
+            return;
+        }
+
+        if (!registry.Athletes.TryGetValue(registry.DefaultAthlete, out var adminEntry)
+            || string.IsNullOrWhiteSpace(adminEntry.TelegramChatId))
+        {
+            return;
+        }
+
+        var permission = StagingSafetyGuard.EvaluateWritePermission(
+            registry.DefaultAthlete,
+            adminEntry,
+            config.AllowProductionWrite);
+        if (!permission.Allowed)
+        {
+            return;
+        }
+
+        var dueAlerts = new List<(string Signature, string Message)>();
+        var seenInTick = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var err in errors)
+        {
+            if (err.StartsWith("Telegram getUpdates failed:", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var signature = NormalizeErrorSignature(err);
+            if (!seenInTick.Add(signature))
+            {
+                continue;
+            }
+
+            if (_lastAlertSentBySignature.TryGetValue(signature, out var lastSent)
+                && (nowLocal - lastSent) < _errorAlertCooldown)
+            {
+                continue;
+            }
+
+            dueAlerts.Add((signature, err));
+        }
+
+        if (dueAlerts.Count == 0)
+        {
+            return;
+        }
+
+        var sb = new StringBuilder();
+        sb.Append(CultureInfo.InvariantCulture, $"⚠️ Laufen-Autopilot Fehler ({nowLocal:yyyy-MM-dd HH:mm})");
+        foreach (var (_, msg) in dueAlerts)
+        {
+            var trimmed = msg.Length > 400 ? msg[..397] + "..." : msg;
+            if (sb.Length + trimmed.Length + 4 > 3800)
+            {
+                sb.Append("\n• ... (weitere Fehler im journalctl-Log)");
+                break;
+            }
+
+            sb.Append("\n• ").Append(trimmed);
+        }
+
+        try
+        {
+            await telegramClient.SendMessageAsync(
+                new TelegramOutgoingMessage
+                {
+                    ChatId = adminEntry.TelegramChatId,
+                    Text = sb.ToString(),
+                    MessageKind = "daemon_error_alert",
+                    TargetDate = today
+                },
+                cancellationToken).ConfigureAwait(false);
+
+            foreach (var (signature, _) in dueAlerts)
+            {
+                _lastAlertSentBySignature[signature] = nowLocal;
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _errorLog.WriteLine(string.Create(CultureInfo.InvariantCulture, $"[{nowLocal:yyyy-MM-dd HH:mm:ss zzz}] [ERROR] Failed to send Telegram error alert: {ex.Message}"));
+        }
+    }
+
+    private static string NormalizeErrorSignature(string error)
+    {
+        var trimmed = error.Trim();
+        return trimmed.Length > 200 ? trimmed[..200] : trimmed;
     }
 }
