@@ -116,7 +116,7 @@ public static partial class IntervalsWorkoutCompiler
 
         return target.Modality switch
         {
-            "hr_zone" when target.HrZoneEnd.HasValue => string.Create(
+            "hr_zone" when target.HrZoneEnd.HasValue && target.HrZoneEnd.Value > target.HrZoneStart!.Value => string.Create(
                 CultureInfo.InvariantCulture,
                 $"Z{target.HrZoneStart!.Value}-Z{target.HrZoneEnd.Value} HR"),
             "hr_zone" => string.Create(

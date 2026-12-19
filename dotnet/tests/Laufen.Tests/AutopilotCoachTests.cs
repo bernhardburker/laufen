@@ -441,6 +441,19 @@ public class AutopilotCoachTests
         Assert.That(args, Does.Contain("--print-timeout"));
         Assert.That(args, Does.Contain("--model"));
         Assert.That(args, Does.Contain("test-model"));
+        Assert.That(args, Does.Contain("--project"));
+        Assert.That(args, Does.Contain(AgyLlmClient.DefaultProject));
+    }
+
+    [Test]
+    public void AgyLlmClientSupportsCustomAndDisabledProjectArgument()
+    {
+        var custom = new AgyLlmClient(project: "custom-project-id").BuildArguments(60);
+        Assert.That(custom, Does.Contain("--project"));
+        Assert.That(custom, Does.Contain("custom-project-id"));
+
+        var disabled = new AgyLlmClient(project: "none").BuildArguments(60);
+        Assert.That(disabled, Does.Not.Contain("--project"));
     }
 
     [Test]

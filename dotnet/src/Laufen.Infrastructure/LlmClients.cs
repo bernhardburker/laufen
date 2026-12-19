@@ -76,8 +76,11 @@ public sealed class StubLlmClient : ILlmClient
 /// </summary>
 public sealed partial class AgyLlmClient : ILlmClient
 {
+    public const string DefaultProject = "laufen-coach";
+
     private readonly string? _explicitBinaryPath;
     private readonly string? _model;
+    private readonly string? _project;
     private readonly TimeSpan _timeout;
     private readonly bool _useSandbox;
 
@@ -88,13 +91,23 @@ public sealed partial class AgyLlmClient : ILlmClient
         string? explicitBinaryPath = null,
         string? model = null,
         TimeSpan? timeout = null,
-        bool useSandbox = true)
+        bool useSandbox = true,
+        string? project = null)
     {
         _explicitBinaryPath = string.IsNullOrWhiteSpace(explicitBinaryPath) ? null : explicitBinaryPath.Trim();
         var envModel = Environment.GetEnvironmentVariable("AGY_MODEL");
         _model = !string.IsNullOrWhiteSpace(model)
             ? model.Trim()
             : (string.IsNullOrWhiteSpace(envModel) ? null : envModel.Trim());
+        var resolvedProject = !string.IsNullOrWhiteSpace(project)
+            ? project.Trim()
+            : Environment.GetEnvironmentVariable("AGY_PROJECT")?.Trim();
+        _project = string.IsNullOrWhiteSpace(resolvedProject)
+            ? DefaultProject
+            : (string.Equals(resolvedProject, "none", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(resolvedProject, "default", StringComparison.OrdinalIgnoreCase)
+                ? null
+                : resolvedProject);
         _timeout = timeout ?? TimeSpan.FromSeconds(180);
         _useSandbox = useSandbox;
     }
@@ -242,6 +255,12 @@ public sealed partial class AgyLlmClient : ILlmClient
         {
             args.Add("--model");
             args.Add(_model);
+        }
+
+        if (!string.IsNullOrWhiteSpace(_project))
+        {
+            args.Add("--project");
+            args.Add(_project);
         }
 
         return args;
@@ -537,7 +556,8 @@ public static class LlmClientFactory
             "agy" or "cli" or "antigravity" => new AgyLlmClient(
                 model: !string.IsNullOrWhiteSpace(model)
                     ? model
-                    : (layout is not null ? DotEnvLoader.ResolveSecret(layout, "AGY_MODEL") : null)),
+                    : (layout is not null ? DotEnvLoader.ResolveSecret(layout, "AGY_MODEL") : null),
+                project: layout is not null ? DotEnvLoader.ResolveSecret(layout, "AGY_PROJECT") : null),
             "gemini" or "api" or "google" => CreateGeminiClient(model, layout),
             _ => throw new ArgumentException($"Unsupported LLM provider '{provider}'. Expected stub, agy, or gemini.", nameof(provider))
         };
@@ -570,7 +590,8 @@ public static class LlmClientFactory
         }
 
         var agyModel = layout is not null ? DotEnvLoader.ResolveSecret(layout, "AGY_MODEL") : null;
-        var agyFallbackClient = new AgyLlmClient(model: agyModel);
+        var agyProject = layout is not null ? DotEnvLoader.ResolveSecret(layout, "AGY_PROJECT") : null;
+        var agyFallbackClient = new AgyLlmClient(model: agyModel, project: agyProject);
 
         return new GeminiApiLlmClient(
             apiKey: apiKey,

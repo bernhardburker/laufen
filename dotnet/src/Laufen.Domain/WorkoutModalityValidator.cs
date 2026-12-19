@@ -597,9 +597,9 @@ public static partial class WorkoutModalityValidator
                     errors.Add(new WorkoutValidationError("invalid_hr_zone", field, "hr_zone_start must be in [1, 5]."));
                     return false;
                 }
-                if (target.HrZoneEnd.HasValue && (target.HrZoneEnd.Value <= target.HrZoneStart.Value || target.HrZoneEnd.Value > 5))
+                if (target.HrZoneEnd.HasValue && (target.HrZoneEnd.Value < target.HrZoneStart.Value || target.HrZoneEnd.Value > 5))
                 {
-                    errors.Add(new WorkoutValidationError("invalid_hr_zone", field, "hr_zone_end must be > hr_zone_start and <= 5."));
+                    errors.Add(new WorkoutValidationError("invalid_hr_zone", field, "hr_zone_end must be >= hr_zone_start and <= 5."));
                     return false;
                 }
                 return true;

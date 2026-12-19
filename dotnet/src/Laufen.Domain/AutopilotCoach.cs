@@ -221,6 +221,7 @@ public static class AutopilotPromptBuilder
           }
         }
         Note: For "keep" or "delete" operations, omit "workout" (or set null). For "upsert", omit "event_id" (or set null).
+        For single-zone "hr_zone" targets, omit "hr_zone_end" (or set it equal to "hr_zone_start").
         For "pace_range" target, use {"modality":"pace_range","pace_fast_sec_per_km":310,"pace_slow_sec_per_km":325}.
         For "rpe" target, use {"modality":"rpe","rpe":7}.
         """;

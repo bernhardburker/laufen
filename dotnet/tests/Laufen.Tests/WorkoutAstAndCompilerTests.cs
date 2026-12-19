@@ -485,4 +485,42 @@ public class WorkoutAstAndCompilerTests
         Assert.That(compiled.DslText, Does.Contain("- 30m Z1-Z2 HR \"Gleichmäßig in Zone 2 bleiben, nicht in Zone 3 driften\""));
         Assert.That(compiled.DslText, Does.Contain("- 5m Z1 HR \"Zügig auslaufen in Zone 1\""));
     }
+
+    [Test]
+    public void SingleZoneHrTargetWithEqualStartAndEndIsValidAndCompilesAsSingleZone()
+    {
+        var workout = new WorkoutDefinition
+        {
+            Title = "Easy Run with Explicit Single Zone",
+            SessionType = "easy_run",
+            Steps =
+            [
+                new() { Kind = "warmup", DurationSeconds = 600, Target = HrZone(1, 2) },
+                new() { Kind = "steady", DurationSeconds = 1800, Target = HrZone(2, 2) },
+                new() { Kind = "cooldown", DurationSeconds = 300, Target = HrZone(1, 1) }
+            ]
+        };
+
+        var validation = WorkoutModalityValidator.ValidateWorkout(workout);
+        Assert.That(validation.IsValid, Is.True);
+
+        var compiled = IntervalsWorkoutCompiler.Compile(workout);
+        Assert.That(compiled.DslText, Does.Contain("- 30m Z2 HR"));
+        Assert.That(compiled.DslText, Does.Contain("- 5m Z1 HR"));
+        Assert.That(compiled.DslText, Does.Not.Contain("Z1-Z1"));
+        Assert.That(compiled.DslText, Does.Not.Contain("Z2-Z2"));
+
+        var reversedRange = new WorkoutDefinition
+        {
+            Title = "Invalid Reversed HR Range",
+            SessionType = "easy_run",
+            Steps =
+            [
+                new() { Kind = "steady", DurationSeconds = 1800, Target = HrZone(2, 1) }
+            ]
+        };
+        Assert.That(
+            WorkoutModalityValidator.ValidateWorkout(reversedRange).Errors.Select(e => e.Code),
+            Does.Contain("invalid_hr_zone"));
+    }
 }
